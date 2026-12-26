@@ -1,0 +1,169 @@
+# Requirements
+
+## Bell
+
+- A ring command is a whole number of seconds, or `stop`. Anything else is ignored.
+- A ring lasts **30 seconds at most**, whatever started it. Longer requests are cut to 30.
+- A new command during a ring starts a new ring and replaces the time that is left.
+- The limit holds even if the firmware hangs, and any restart leaves the motor off.
+- Pressing the button stops the bell at once.
+- While the slide switch is off, nothing rings. Switching it off during a ring stops the bell.
+
+## Alarms and time
+
+- Alarms are stored in the clock and **ring without a network**. They can be set on the LAN page and
+  over BLE. What an alarm can do is in [alarms.md](alarms.md).
+- The time comes from SNTP.
+- A restart keeps the time, but a power cut loses it until SNTP works again.
+- While the time is unknown, no alarm rings and the display shows `--:--`.
+
+## Display
+
+- Shows the time on a clock face. New faces must be easy to add, see
+  [clock-faces.md](clock-faces.md).
+- Shows the name of an alarm while it is active.
+- Shows in setup mode the Matter pairing code, both as a QR code and as digits, and the address and
+  password of the LAN page. The address appears as a name and as an IP address, because some phones
+  cannot open `.local` names.
+- Shows when something needs attention: no Wi-Fi, no connection to the MQTT broker, setup mode,
+  update in progress.
+- All texts on the display and the LAN page are in Japanese, and alarm names can be Japanese too.
+  The display therefore needs a font with kana and the common kanji (JIS level 1), which LVGL's own
+  fonts do not have. At 24 pixels and 2 bits per pixel, it takes about 400 KB.
+
+## Speaker
+
+- Plays short sounds for three events: setup mode started, success, and failure. The last two tell
+  the user how a step in setup mode went, such as connecting to Wi-Fi.
+- Outside setup mode the speaker is silent, so an automatic update at night makes no noise.
+
+## Button
+
+A press does the first of these that applies:
+
+1. The bell rings or an alarm is active: the bell stops. What happens to the alarm is in
+   [alarms.md](alarms.md).
+2. The display asks about a reset: the clock resets.
+3. Setup mode is on: it ends.
+
+Holding on after such a press starts neither setup mode nor a reset. In all other cases only long
+presses count, and the display shows what will happen while the button is held:
+
+| Hold for | Then |
+|---|---|
+| 10 seconds and let go | Setup mode starts |
+| 30 seconds | The display asks for confirmation. Another press within 10 seconds resets the clock and erases the settings, the alarms, the Wi-Fi network and the Matter pairing. |
+
+## Setup mode
+
+- BLE is on **only in setup mode**. The setup service and Matter pairing are both open during that
+  time. The setup service asks for no password, because only someone at the clock can start setup
+  mode.
+- It ends after 10 minutes without activity, or when the button is pressed.
+- A clock without Wi-Fi settings starts in setup mode by itself.
+- Alarms and ring commands work as usual in setup mode.
+
+## Settings and alarms
+
+- All reading and changing of settings and alarms goes through **one shared interface** inside the
+  firmware. It checks and stores the values, and does not know which path a request came from.
+- The LAN page and BLE are thin layers on top of it. Another path, such as MQTT, can then be added
+  later without changing the core.
+- Passwords can be changed over these paths, but not read.
+- The Wi-Fi network is stored only in ESP-IDF's Wi-Fi driver, where Matter keeps it too. A second
+  copy would go out of step.
+
+| Setting | Values | Default |
+|---|---|---|
+| Identifier | up to 20 lowercase letters, digits and hyphens | the last four hex digits of the MAC address |
+| Time zone | POSIX format | `JST-9` |
+| Clock face | an ID from [clock-faces.md](clock-faces.md) | `analog` |
+| Volume | 0 to 100 % | tune on the hardware |
+| Bell strength | 0 to 100 %, where 0 % still rings the bell | tune on the hardware |
+| MQTT broker | address, port, user name and password | none, MQTT stays off |
+| Update address | HTTPS address of the firmware image | none, no automatic updates |
+| LAN page password | text | random, made at the first start |
+
+## Connections
+
+| Path | Used for |
+|---|---|
+| MQTT | Ring commands from anywhere (the main path) |
+| Matter | Ringing from Google Home, and Wi-Fi setup |
+| BLE | Setup, alarms, and firmware updates without Wi-Fi |
+| LAN page | Settings, alarms and status |
+
+- Nothing else at home has to be running. Remote commands go through a cloud MQTT broker, not a home
+  server or hub.
+- The **identifier** in the settings lets several clocks run side by side.
+- Check the certificates of the broker and the update server with ESP-IDF's certificate bundle.
+
+### MQTT
+
+- Standard MQTT over TLS, so that any broker works.
+
+| Topic | Direction | Payload |
+|---|---|---|
+| `netbell/<identifier>/ring` | to the clock | The ring command: `10` rings for 10 seconds, `stop` stops the bell |
+| `netbell/<identifier>/state` | from the clock, retained | `{"online": true, "ringing": false, "switch": true}` |
+
+- Publish the state on every change. Use the MQTT last will, retained as well, to publish
+  `{"online": false}` when the connection is lost.
+- **An old command never rings the bell.** Ignore retained messages, and use a clean session so that
+  the broker does not queue commands while the clock is offline. Connect anew after every loss of
+  Wi-Fi, and set the keep-alive to 30 seconds. Otherwise a command sent during a dropout can arrive
+  minutes later.
+
+### Matter
+
+- Built with esp-matter, over Wi-Fi.
+- The clock is a **Chime** (Matter 1.5), a device type that
+  [esp-matter supports](https://github.com/espressif/esp-matter/blob/main/SUPPORTED_DEVICE_TYPES.md).
+  It offers one sound, the bell. `PlayChimeSound` rings it for 5 seconds.
+- Each clock has its own random pairing code. By default every device has the same one. The
+  [light_switch example](https://github.com/espressif/esp-matter/tree/main/examples/light_switch) of
+  esp-matter shows how to change it.
+- The clock is not certified, so it uses a test vendor ID. Google Home accepts it only if the same
+  vendor and product ID are registered in the
+  [Google Home Developer Console](https://developers.home.google.com/matter/test).
+
+### BLE setup service
+
+- Sets up Wi-Fi, MQTT, alarms and the other settings, and updates the firmware when Wi-Fi is not
+  available.
+- The firmware defines the BLE interface and does not depend on any client. Describe the interface
+  in a new `docs/ble.md`, because a separate project, a web page for phone browsers (Web Bluetooth),
+  will be built against it.
+- Shares one BLE stack with Matter, which can host
+  [extra services](https://project-chip.github.io/connectedhomeip-doc/platforms/esp32/ble_settings.html)
+  (`ConfigureExtraServices`).
+- Follows the [Improv Wi-Fi](https://www.improv-wifi.com/ble/) standard for the Wi-Fi part, because
+  web tools for it already exist. Improv fills a whole advertisement and forbids the scan response,
+  so it needs a second one beside Matter's. The page on extra services shows how, but make it a
+  legacy advertisement, because phones may not see an extended one.
+
+### LAN page
+
+- A page on the local network for settings and alarms, at `http://netbell-<identifier>.local`.
+  Matter sets the clock's main mDNS name, so add this one as a delegated host name with the clock's
+  IP address.
+- Asks for a password. Besides the settings, it offers a test ring and diagnostics: firmware
+  version, result of the last update, uptime, last reset reason, Wi-Fi signal and MQTT state.
+
+## Firmware updates
+
+- Automatic over Wi-Fi. Once a day the clock reads the version of the image at the update address,
+  and installs it if it differs from the version that is running. BLE is the fallback.
+- **A bad update must undo itself**, because the USB port is out of reach once the clock is
+  assembled. A new image has 5 minutes to show that it can take the next update: it must reach the
+  update address or, after an update over BLE, start the setup service again. If it does not, or if
+  the clock restarts before that, the previous image comes back. The clock never installs such a
+  version again by itself.
+- Accept only signed images, see [build.md](build.md#signing-key). The clock checks them with the
+  key of the image it runs, so sign the first one too. Keep the signing key out of the repository,
+  and do not lose it: without it, assembled clocks can no longer be updated.
+- Treat the bootloader and the partition table as final once the clock is assembled. Rollback must
+  therefore be enabled in the very first flash.
+- Split the 8 MB of flash into two app slots of 3 MB each, and use the rest for data, with plenty of
+  room for NVS. Check early that a build with Matter, BLE, TLS and the font fits into 3 MB and
+  leaves enough internal RAM.

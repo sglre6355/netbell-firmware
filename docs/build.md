@@ -28,6 +28,22 @@ trace.
   it on as `CONFIG_SECURE_BOOT_SIGNING_KEY` and signs the image.
 - Without the variable, the build still succeeds, with `CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES`
   off, and warns that the image is unsigned.
-- The build never creates a key.
+- The build never creates a key. Create it once with the tool from ESP-IDF:
+  `espsecure generate-signing-key --version 2 --scheme rsa3072 <path>`.
 - Signing needs no secure boot in hardware. Do not enable hardware secure boot or flash encryption,
   because both burn eFuses, which cannot be undone.
+
+## Version
+
+An image has the output of `git describe` as its version, and the clock only installs an image whose
+version differs from its own. So commit before you build an image for an update.
+
+## Tests
+
+Everything that needs no hardware is tested on the PC. `nix develop` provides the tools.
+
+```sh
+cmake -G Ninja -S test -B build-test
+cmake --build build-test
+ctest --test-dir build-test
+```

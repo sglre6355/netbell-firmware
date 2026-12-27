@@ -15,7 +15,12 @@ FetchContent_Declare(doctest
     URL_HASH SHA256=73381c7aa4dee704bd935609668cf41880ea7f19fa0504a200e13b74999c2d70
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_SUBDIR none)  # only the header is needed
-FetchContent_MakeAvailable(doctest)
+FetchContent_Declare(cjson
+    URL https://github.com/DaveGamble/cJSON/archive/refs/tags/v1.7.19.tar.gz
+    URL_HASH SHA256=7fa616e3046edfa7a28a32d5f9eacfd23f92900fe1f8ccd988c1662f30454562
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR none)
+FetchContent_MakeAvailable(doctest cjson)
 add_library(test_main OBJECT main.cpp)
 target_include_directories(test_main SYSTEM PUBLIC ${doctest_SOURCE_DIR})
 
@@ -37,6 +42,13 @@ add_executable(core_tests
 target_link_libraries(core_tests PRIVATE simulation core test_main)
 target_compile_options(core_tests PRIVATE ${warnings})
 
+add_library(cjson ${cjson_SOURCE_DIR}/cJSON.c)
+target_include_directories(cjson SYSTEM PUBLIC ${cjson_SOURCE_DIR})
+add_executable(api_tests ../components/api/src/api.cpp api/api_test.cpp)
+target_include_directories(api_tests PRIVATE ../components/api/include)
+target_link_libraries(api_tests PRIVATE simulation core cjson test_main)
+target_compile_options(api_tests PRIVATE ${warnings})
+
 add_executable(driver_tests
     ../components/speaker/src/tones.cpp
     lcd/init_sequence_test.cpp
@@ -47,5 +59,6 @@ target_link_libraries(driver_tests PRIVATE core test_main)
 target_compile_options(driver_tests PRIVATE ${warnings})
 
 enable_testing()
+add_test(NAME api COMMAND api_tests)
 add_test(NAME core COMMAND core_tests)
 add_test(NAME drivers COMMAND driver_tests)

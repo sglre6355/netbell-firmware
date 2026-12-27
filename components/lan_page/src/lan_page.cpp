@@ -1,0 +1,137 @@
+#include "lan_page.h"
+
+#include <esp_check.h>
+#include <esp_random.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <optional>
+
+#include "api.h"
+#include "host_name.h"
+
+extern const char kPage[] asm("_binary_page_html_start");
+
+namespace netbell {
+namespace {
+
+constexpr int kStackSize = 6 * 1024;
+constexpr int kMaxSockets = 5;
+constexpr std::size_t kMaxBodySize = 8 * 1024;
+constexpr int kWrongPasswordDelayMs = 1000;  // slows down guessing
+
+std::string random_number() {
+    std::array<std::uint32_t, 4> number;
+    esp_fill_random(number.data(), sizeof number);
+    std::string text;
+    for (const std::uint32_t part : number) text += std::to_string(part);
+    return text;
+}
+
+// What exceeds 8 KB is missing in it, so a longer request is refused like any other broken one.
+std::optional<std::string> read_body(httpd_req_t *request) {
+    std::string body(std::min(request->content_len, kMaxBodySize), '\0');
+    for (std::size_t received = 0; received < body.size();) {
+        const int count = httpd_req_recv(request, body.data() + received, body.size() - received);
+        if (count <= 0) return std::nullopt;
+        received += count;
+    }
+    return body;
+}
+
+esp_err_t send_status(httpd_req_t *request, const char *status) {
+    httpd_resp_set_status(request, status);
+    return httpd_resp_send(request, nullptr, 0);
+}
+
+template <esp_err_t (LanPage::*handle)(httpd_req_t *)>
+void add_path(httpd_handle_t server, httpd_method_t method, const char *path, LanPage *page) {
+    httpd_uri_t uri = {};
+    uri.uri = path;
+    uri.method = method;
+    uri.handler = [](httpd_req_t *request) { return (static_cast<LanPage *>(request->user_ctx)->*handle)(request); };
+    uri.user_ctx = page;
+    ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri));
+}
+
+}  // namespace
+
+LanPage::LanPage(CoreTask &core) : core_(core), host_name_(std::make_unique<HostName>()) {
+    httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    config.stack_size = kStackSize;
+    config.max_open_sockets = kMaxSockets;
+    config.lru_purge_enable = true;  // browsers keep connections open that they no longer use
+    ESP_ERROR_CHECK(httpd_start(&server_, &config));
+    add_path<&LanPage::send_page>(server_, HTTP_GET, "/", this);
+    add_path<&LanPage::log_in>(server_, HTTP_POST, "/login", this);
+    add_path<&LanPage::carry_out>(server_, HTTP_POST, "/api", this);
+}
+
+LanPage::~LanPage() = default;
+
+void LanPage::update(const View &view) {
+    const Place place = {"netbell-" + view.settings.identifier, view.wifi.address};
+    if (place == place_) return;
+
+    // mDNS makes its callers wait, so the server's task calls it.
+    struct Change {
+        HostName &host_name;
+        Place place;
+    };
+    auto change = std::make_unique<Change>(*host_name_, place);
+    const auto apply = [](void *arg) {
+        const std::unique_ptr<Change> change(static_cast<Change *>(arg));
+        change->host_name.set(change->place.name, change->place.address);
+    };
+    if (httpd_queue_work(server_, apply, change.get()) != ESP_OK) return;  // the next call tries again
+    change.release();
+    place_ = place;
+}
+
+esp_err_t LanPage::send_page(httpd_req_t *request) {
+    httpd_resp_set_hdr(request, "Cache-Control", "no-cache");
+    return httpd_resp_sendstr(request, kPage);
+}
+
+// The body is the password.
+esp_err_t LanPage::log_in(httpd_req_t *request) {
+    const auto password = read_body(request);
+    if (!password) return ESP_FAIL;
+    renew_session();
+    if (*password != password_) {
+        vTaskDelay(pdMS_TO_TICKS(kWrongPasswordDelayMs));
+        return send_status(request, "403 Forbidden");
+    }
+    const std::string cookie = "session=" + session_ + "; HttpOnly; SameSite=Strict";
+    httpd_resp_set_hdr(request, "Set-Cookie", cookie.c_str());
+    return send_status(request, HTTPD_204);
+}
+
+esp_err_t LanPage::carry_out(httpd_req_t *request) {
+    const auto body = read_body(request);
+    if (!body) return ESP_FAIL;
+    renew_session();
+    if (!has_session(request)) return send_status(request, "401 Unauthorized");
+    const std::string result = core_.ask([&](Core &core) { return answer(core, *body); });
+    httpd_resp_set_type(request, "application/json");
+    return httpd_resp_send(request, result.data(), static_cast<ssize_t>(result.size()));
+}
+
+// A new password ends all sessions.
+void LanPage::renew_session() {
+    const std::string password = core_.ask([](Core &core) { return core.settings().lan_password; });
+    if (password == password_) return;
+    password_ = password;
+    session_ = random_number();
+}
+
+bool LanPage::has_session(httpd_req_t *request) const {
+    std::array<char, 48> value;
+    std::size_t size = value.size();
+    return httpd_req_get_cookie_val(request, "session", value.data(), &size) == ESP_OK && value.data() == session_;
+}
+
+}  // namespace netbell

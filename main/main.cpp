@@ -1,3 +1,9 @@
+#include <esp_check.h>
+#include <esp_event.h>
+#include <esp_heap_caps.h>
+#include <esp_log.h>
+#include <esp_netif.h>
+
 #include <memory>
 
 #include "bell_motor.h"
@@ -7,9 +13,12 @@
 #include "i2s_speaker.h"
 #include "inputs.h"
 #include "io_expander.h"
+#include "lan_page.h"
 #include "lcd.h"
+#include "matter_node.h"
 #include "nvs_storage.h"
 #include "system_clock.h"
+#include "wifi.h"
 
 using namespace netbell;
 
@@ -31,4 +40,21 @@ extern "C" void app_main() {
     const Core::Ports ports{clock, motor, speaker, storage, factory_reset};
     static CoreTask core(std::make_unique<Core>(ports, describe_device()), inputs);
     core.add_listener([](const View &view) { display.show(view); });
+
+    // From here on, the clock works. The rest needs a network or offers one.
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    start_sntp();
+    static Wifi wifi([](const WifiStatus &status) {
+        core.post([status](Core &core) { core.report(status); });
+    });
+    static LanPage lan_page(core);
+    static MatterNode matter(storage);  // starts Wi-Fi and Bluetooth
+    core.add_listener([](const View &view) { lan_page.update(view); });
+    if (!wifi.has_network()) {
+        core.post([](Core &core) { core.start_setup_mode(); });
+    }
+
+    ESP_LOGI("main", "started, free internal RAM: %u bytes, largest block: %u bytes",
+             heap_caps_get_free_size(MALLOC_CAP_INTERNAL), heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
 }

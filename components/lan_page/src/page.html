@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>netbell</title>
+<style>
+  :root { color-scheme: light dark; --accent: #c2410c; --line: #8886; }
+  @media (prefers-color-scheme: dark) { :root { --accent: #ff8a65; } }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { max-width: 34rem; margin: 0 auto; padding: 0 1rem 5rem; font: 1rem/1.6 system-ui, sans-serif; }
+  h1 { font-size: 1.4rem; }
+  h2 { margin: 2rem 0 .5rem; font-size: 1.1rem; border-bottom: 1px solid var(--line); }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: .2rem 1rem; margin: 0 0 1rem; }
+  dt { opacity: .7; }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  ul { list-style: none; margin: 0 0 1rem; padding: 0; }
+  li { display: flex; align-items: center; gap: 1rem; border-bottom: 1px solid var(--line); }
+  li button { flex: 1; min-width: 0; padding: .5rem 0; border: 0; background: none; color: inherit; text-align: left; }
+  li strong { margin-right: .5rem; font-size: 1.6rem; font-weight: 500; }
+  li small { display: block; opacity: .7; overflow-wrap: anywhere; }
+  li.off button { opacity: .5; }
+  label, fieldset { display: block; margin: 0 0 .8rem; }
+  fieldset { border: 1px solid var(--line); border-radius: .5rem; }
+  input, select, button { font: inherit; }
+  label > input:not([type=checkbox]), select { display: block; width: 100%; padding: .4rem; }
+  input[type=checkbox] { width: 1.3rem; height: 1.3rem; vertical-align: middle; accent-color: var(--accent); }
+  input[type=range] { accent-color: var(--accent); }
+  button { padding: .4rem 1rem; }
+  .days label { display: inline-block; margin: 0 .4rem 0 0; }
+  dialog { width: min(32rem, 100vw - 1rem); max-height: 95vh; border: 1px solid var(--line); border-radius: .8rem; }
+  #message { position: fixed; bottom: 0; left: 0; right: 0; margin: 0; padding: .8rem 1rem; text-align: center;
+             background: var(--accent); color: Canvas; }
+</style>
+</head>
+<body>
+<h1>netbell</h1>
+
+<form id="login" hidden>
+  <p>パスワードは、設定モードのときに時計の画面に表示されます。</p>
+  <label>パスワード <input name="password" type="password" autocomplete="current-password" required></label>
+  <button>ログイン</button>
+</form>
+
+<main hidden>
+  <section>
+    <h2>状態</h2>
+    <dl id="status"></dl>
+    <button id="ring">試しに鳴らす</button>
+    <button id="stop">止める</button>
+  </section>
+
+  <section>
+    <h2>アラーム</h2>
+    <ul id="alarms"></ul>
+    <button id="add">アラームを追加</button>
+  </section>
+
+  <section>
+    <h2>設定</h2>
+    <form id="settings">
+      <label>文字盤 <select name="face"></select></label>
+      <label>ベルの強さ <input name="bell_strength" type="range" min="0" max="100"></label>
+      <label>音量 <input name="volume" type="range" min="0" max="100"></label>
+      <label>識別名(英小文字、数字、ハイフン)
+        <input name="identifier" required maxlength="20" pattern="[a-z0-9\-]+" autocapitalize="off"></label>
+      <label>タイムゾーン(POSIX形式) <input name="time_zone" required autocapitalize="off"></label>
+      <label>ファームウェアの更新用アドレス(https://…、空欄なら自動で更新しない)
+        <input name="update_url" type="url" pattern="https://.+"></label>
+      <fieldset>
+        <legend>MQTT</legend>
+        <label>ブローカーのアドレス(空欄なら使わない) <input name="mqtt_host" autocapitalize="off"></label>
+        <label>ポート <input name="mqtt_port" type="number" required min="1" max="65535"></label>
+        <label>ユーザー名 <input name="mqtt_user" autocapitalize="off" autocomplete="off"></label>
+        <label>MQTTのパスワード(変えるときだけ入力)
+          <input name="mqtt_password" type="password" autocomplete="new-password"></label>
+      </fieldset>
+      <label>このページのパスワード(変えるときだけ入力)
+        <input name="lan_password" type="password" maxlength="64" autocomplete="new-password"></label>
+      <button>保存</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>診断</h2>
+    <dl id="diagnostics"></dl>
+  </section>
+</main>
+
+<dialog id="editor">
+  <form>
+    <label>時刻 <input name="time" type="time" required></label>
+    <label>名前 <input name="name" maxlength="32"></label>
+    <label>繰り返し
+      <select name="schedule">
+        <option value="once">1回</option>
+        <option value="date">日付を指定</option>
+        <option value="weekdays">曜日を指定</option>
+      </select></label>
+    <label data-schedule="date">日付 <input name="date" type="date"></label>
+    <fieldset data-schedule="weekdays" class="days"><legend>曜日</legend></fieldset>
+    <label data-schedule="weekdays">再開する日(この日の前日まで休む。空欄なら休まない)
+      <input name="paused_until" type="date"></label>
+    <label>鳴る長さ(1〜30秒) <input name="ring_seconds" type="number" required min="1" max="30" value="30"></label>
+    <label>鳴る合間の休み(5〜60秒) <input name="pause_seconds" type="number" required min="5" max="60" value="30"></label>
+    <label>鳴る回数(1〜20回) <input name="rings" type="number" required min="1" max="20" value="5"></label>
+    <label><input name="snooze" type="checkbox" checked> スヌーズ</label>
+    <label>スヌーズの長さ(1〜30分)
+      <input name="snooze_minutes" type="number" required min="1" max="30" value="5"></label>
+    <label>スヌーズの回数(1〜10回) <input name="snoozes" type="number" required min="1" max="10" value="3"></label>
+    <button>保存</button>
+    <button type="button" id="cancel">キャンセル</button>
+    <button type="button" id="delete">削除</button>
+  </form>
+</dialog>
+
+<p id="message" role="status" hidden></p>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const main = document.querySelector('main');
+const settingsForm = $('settings');
+const alarmForm = $('editor').querySelector('form');
+
+// Requests. What they mean is described in docs/ble.md of the firmware.
+
+const PROBLEMS = {
+  id: 'このアラームは、もうありません。',
+  full: 'アラームは50個までです。',
+  storage: '保存できませんでした。',
+};
+
+function problem(reason, form) {
+  if (reason === 'hour' || reason === 'minute') reason = 'time';
+  if (PROBLEMS[reason]) return PROBLEMS[reason];
+  const field = form?.querySelector(`[name=${reason}]`);
+  const label = field?.closest('fieldset.days')?.querySelector('legend') ?? field?.closest('label');
+  const name = label ? label.firstChild.textContent.trim().replace(/\(.*/, '') : reason;
+  return `「${name}」の値が正しくありません。`;
+}
+
+async function post(path, body) {
+  try {
+    const response = await fetch(path, {method: 'POST', body});
+    return {code: response.status, text: await response.text()};
+  } catch {
+    throw new Error('時計に接続できません。');
+  }
+}
+
+async function ask(request, form) {
+  const {code, text} = await post('/api', JSON.stringify(request));
+  if (code === 401) {
+    main.hidden = true;
+    $('editor').close();
+    $('login').hidden = false;
+    throw new Error('ログインしてください。');
+  }
+  const answer = JSON.parse(text);
+  if (!answer.ok) throw new Error(problem(answer.error, form));
+  return answer;
+}
+
+let messageTimer;
+function say(text) {
+  $('message').textContent = text;
+  $('message').hidden = false;
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => { $('message').hidden = true; }, 5000);
+}
+
+// Runs an action of the user, and tells them if it fails.
+const act = (action) => async (event) => {
+  event.preventDefault();
+  try {
+    await action(event);
+  } catch (error) {
+    say(error.message);
+  }
+};
+
+// Texts. The clock sends its local time, such as 2026-12-28T07:00:10.
+
+const WEEKDAYS = '日月火水木金土';
+
+function dateText(date) {
+  const [year, month, day] = date.slice(0, 10).split('-').map(Number);
+  return `${month}月${day}日(${WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()]})`;
+}
+
+const timeText = (hour, minute) => `${hour}:${String(minute).padStart(2, '0')}`;
+const clockText = (time) => timeText(Number(time.slice(11, 13)), Number(time.slice(14, 16)));
+
+function uptimeText(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  return `${Math.floor(minutes / 1440)}日 ${Math.floor(minutes / 60) % 24}時間 ${minutes % 60}分`;
+}
+
+function scheduleText(alarm) {
+  if (alarm.schedule !== 'weekdays') return alarm.date ? dateText(alarm.date) : '1回';
+  const days = alarm.weekdays.map((day) => WEEKDAYS[day]).join('');
+  const text = {日月火水木金土: '毎日', 月火水木金: '平日', 日土: '週末'}[days] ?? [...days].join('・');
+  return alarm.paused_until ? `${text}(${dateText(alarm.paused_until)}から再開)` : text;
+}
+
+function showRows(list, rows) {
+  list.replaceChildren(...rows.filter(([, text]) => text).flatMap(([name, text]) => {
+    const [term, description] = [document.createElement('dt'), document.createElement('dd')];
+    term.textContent = name;
+    description.textContent = text;
+    return [term, description];
+  }));
+}
+
+// Status
+
+let status;
+
+async function loadStatus() {
+  const old = status;
+  ({status} = await ask({op: 'get_status'}));
+  const next = status.next_alarm;
+  let active = status.active_alarm;
+  if (active !== null) {
+    active = `${active || '(名前なし)'} ${status.snooze_until ? `${clockText(status.snooze_until)}までスヌーズ` : ''}`;
+  }
+  showRows($('status'), [
+    ['時刻', status.time ? `${dateText(status.time)} ${clockText(status.time)}` : 'まだ分かりません'],
+    ['次のアラーム', next ? `${dateText(next.time)} ${clockText(next.time)} ${next.name}` : 'なし'],
+    ['作動中のアラーム', active],
+    ['ベル', status.ringing ? '鳴っています' : status.switch ? '鳴らせます' : 'スイッチがOFFです'],
+  ]);
+  showRows($('diagnostics'), [
+    ['バージョン', status.version],
+    ['前回の更新', status.last_update || 'なし'],
+    ['稼働時間', uptimeText(status.uptime)],
+    ['前回の再起動の理由', status.restart_reason],
+    ['IPアドレス', status.address],
+    ['Wi-Fiの電波', `${status.signal} dBm`],
+    ['MQTT', {off: 'オフ', connecting: '未接続', connected: '接続済み'}[status.mqtt]],
+  ]);
+  // An alarm changes by itself when it was due.
+  const alarms = (from) => JSON.stringify([from?.next_alarm, from?.active_alarm]);
+  if (alarms(old) !== alarms(status)) await loadAlarms();
+}
+
+$('ring').onclick = act(async () => {
+  await ask({op: 'ring', seconds: 5});
+  if (!status.switch) say('スイッチがOFFなので、ベルは鳴りません。');
+});
+$('stop').onclick = act(() => ask({op: 'stop'}));
+
+// Alarms
+
+async function loadAlarms() {
+  const {alarms} = await ask({op: 'get_alarms'});
+  alarms.sort((a, b) => a.hour - b.hour || a.minute - b.minute);
+  $('alarms').replaceChildren(...alarms.map((alarm) => {
+    const item = document.createElement('li');
+    item.classList.toggle('off', !alarm.enabled);
+
+    const enabled = document.createElement('input');
+    enabled.type = 'checkbox';
+    enabled.checked = alarm.enabled;
+    enabled.ariaLabel = '有効';
+    enabled.onchange = act(async () => {
+      try {
+        await ask({op: 'put_alarm', alarm: {id: alarm.id, enabled: enabled.checked}}, alarmForm);
+      } finally {
+        await loadAlarms();
+      }
+    });
+
+    const button = document.createElement('button');
+    const time = document.createElement('strong');
+    time.textContent = timeText(alarm.hour, alarm.minute);
+    const details = document.createElement('small');
+    details.textContent = scheduleText(alarm);
+    button.append(time, alarm.name, details);
+    button.onclick = () => edit(alarm);
+
+    item.append(enabled, button);
+    return item;
+  }));
+}
+
+for (const day of [...WEEKDAYS].keys()) {
+  const label = document.createElement('label');
+  const box = document.createElement('input');
+  [box.type, box.name, box.value] = ['checkbox', 'weekdays', day];
+  label.append(box, WEEKDAYS[day]);
+  alarmForm.querySelector('.days').append(label);
+}
+
+function showScheduleFields() {
+  for (const field of alarmForm.querySelectorAll('[data-schedule]')) {
+    field.hidden = field.dataset.schedule !== alarmForm.schedule.value;
+  }
+  alarmForm.date.required = alarmForm.schedule.value === 'date';
+}
+alarmForm.schedule.onchange = showScheduleFields;
+
+let editedId;  // undefined for a new alarm
+
+function edit(alarm) {
+  alarmForm.reset();
+  editedId = alarm?.id;
+  if (alarm) {
+    fill(alarmForm, alarm);
+    alarmForm.time.value = timeText(alarm.hour, alarm.minute).padStart(5, '0');
+    for (const box of alarmForm.weekdays) box.checked = alarm.weekdays.includes(Number(box.value));
+  }
+  $('delete').hidden = !alarm;
+  showScheduleFields();
+  $('editor').showModal();
+}
+
+$('add').onclick = () => edit();
+$('cancel').onclick = () => $('editor').close();
+$('delete').onclick = act(async () => {
+  await ask({op: 'delete_alarm', id: editedId});
+  $('editor').close();
+  await loadAlarms();
+});
+
+alarmForm.onsubmit = act(async () => {
+  const {time, ...alarm} = read(alarmForm);
+  [alarm.hour, alarm.minute] = time.split(':').map(Number);
+  alarm.weekdays = [...alarmForm.weekdays].filter((box) => box.checked).map((box) => Number(box.value));
+  alarm.id = editedId;
+  alarm.enabled = true;
+  await ask({op: 'put_alarm', alarm}, alarmForm);
+  $('editor').close();
+  await loadAlarms();
+});
+
+// Settings
+
+async function loadSettings() {
+  const {settings, faces} = await ask({op: 'get_settings'});
+  settingsForm.face.replaceChildren(...faces.map((face) => new Option(face.name, face.id)));
+  settingsForm.reset();
+  fill(settingsForm, settings);
+}
+
+settingsForm.onsubmit = act(async () => {
+  const settings = read(settingsForm);
+  // Passwords cannot be read, so an empty field means that nothing was entered.
+  if (!settings.mqtt_password) delete settings.mqtt_password;
+  if (!settings.lan_password) delete settings.lan_password;
+  await ask({op: 'set_settings', settings}, settingsForm);
+  say(`保存しました。このページのアドレスは http://netbell-${settings.identifier}.local です。`);
+  if (settings.lan_password) await logIn(settings.lan_password);
+  await loadSettings();
+});
+
+// Forms, whose fields have the same names as in the requests
+
+function fill(form, values) {
+  for (const [name, value] of Object.entries(values)) {
+    const field = form.elements[name];
+    if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) {
+      if (field.type === 'checkbox') field.checked = value;
+      else field.value = value ?? '';
+    }
+  }
+}
+
+function read(form) {
+  const values = {};
+  for (const field of form.elements) {
+    if (!field.name) continue;
+    if (field.type === 'checkbox') values[field.name] = field.checked;
+    else if (field.type === 'number' || field.type === 'range') values[field.name] = field.valueAsNumber;
+    else if (field.type === 'date') values[field.name] = field.value || null;
+    else values[field.name] = field.value;
+  }
+  return values;
+}
+
+// Start
+
+async function logIn(password) {
+  const {code} = await post('/login', password);
+  if (code !== 204) throw new Error('パスワードが違います。');
+}
+
+async function start() {
+  status = undefined;
+  await loadStatus();
+  await loadSettings();
+  $('login').hidden = true;
+  main.hidden = false;
+}
+
+$('login').onsubmit = act(async () => {
+  await logIn($('login').password.value);
+  $('login').reset();
+  await start();
+});
+
+start().catch(() => { $('login').hidden = false; });
+setInterval(() => {
+  if (!main.hidden && !document.hidden) loadStatus().catch((error) => say(error.message));
+}, 3000);
+</script>
+</body>
+</html>

@@ -1,0 +1,318 @@
+#include "api.h"
+
+#include <algorithm>
+#include <ctime>
+#include <expected>
+#include <memory>
+
+#include "cJSON.h"
+
+namespace netbell {
+namespace {
+
+struct Delete {
+    void operator()(cJSON *json) const { cJSON_Delete(json); }
+};
+using Json = std::unique_ptr<cJSON, Delete>;
+
+// An answer, or why the request was refused: the name of the field at fault, or another reason that
+// docs/ble.md lists.
+using Answer = std::expected<Json, std::string>;
+
+Json make_answer() { return Json(cJSON_CreateObject()); }
+
+// Reading values. Each function returns false if the JSON does not hold a fitting one.
+
+bool read(const cJSON *json, bool &value) {
+    value = cJSON_IsTrue(json);
+    return cJSON_IsBool(json);
+}
+
+bool read(const cJSON *json, int &value) {
+    if (!cJSON_IsNumber(json) || json->valuedouble != json->valueint) return false;
+    value = json->valueint;
+    return true;
+}
+
+bool read(const cJSON *json, std::string &value) {
+    if (!cJSON_IsString(json)) return false;
+    value = json->valuestring;
+    return true;
+}
+
+bool read(const cJSON *json, Schedule &value) {
+    const auto schedule = cJSON_IsString(json) ? parse_schedule(json->valuestring) : std::nullopt;
+    if (schedule) value = *schedule;
+    return schedule.has_value();
+}
+
+bool read(const cJSON *json, std::optional<Date> &value) {
+    value = cJSON_IsString(json) ? parse_date(json->valuestring) : std::nullopt;
+    return value || cJSON_IsNull(json);
+}
+
+bool read_weekdays(const cJSON *json, int &value) {
+    if (!cJSON_IsArray(json)) return false;
+    value = 0;
+    const cJSON *item;
+    cJSON_ArrayForEach(item, json) {
+        int day;
+        if (!read(item, day) || day < 0 || day > 6) return false;
+        value |= 1 << day;
+    }
+    return true;
+}
+
+bool read_field(const cJSON *field, Alarm &alarm) {
+    const std::string_view name = field->string;
+    for (const AlarmNumber &number : kAlarmNumbers) {
+        if (name == number.name) return read(field, alarm.*number.value);
+    }
+    if (name == "id") return read(field, alarm.id);
+    if (name == "enabled") return read(field, alarm.enabled);
+    if (name == "name") return read(field, alarm.name);
+    if (name == "schedule") return read(field, alarm.schedule);
+    if (name == "date") return read(field, alarm.date);
+    if (name == "weekdays") return read_weekdays(field, alarm.weekdays);
+    if (name == "paused_until") return read(field, alarm.paused_until);
+    if (name == "snooze") return read(field, alarm.snooze);
+    return false;
+}
+
+bool read_field(const cJSON *field, Settings &settings) {
+    const std::string_view name = field->string;
+    for (const TextSetting &setting : kTextSettings) {
+        if (name == setting.name) return read(field, settings.*setting.value);
+    }
+    for (const NumberSetting &setting : kNumberSettings) {
+        if (name == setting.name) return read(field, settings.*setting.value);
+    }
+    return false;
+}
+
+// Applies all fields of an object, so whatever the client leaves out keeps its value.
+template <class Target>
+std::expected<void, std::string> read_fields(const cJSON *json, Target &target) {
+    const cJSON *field;
+    cJSON_ArrayForEach(field, json) {
+        if (!read_field(field, target)) return std::unexpected(field->string);
+    }
+    return {};
+}
+
+// Writing values
+
+std::string date_time(const std::tm &time) {
+    char text[32];
+    std::strftime(text, sizeof text, "%Y-%m-%dT%H:%M:%S", &time);
+    return text;
+}
+
+void add(cJSON *json, const char *name, const std::string &value) {
+    cJSON_AddStringToObject(json, name, value.c_str());
+}
+
+void add(cJSON *json, const char *name, const std::optional<std::string> &value) {
+    if (value) {
+        add(json, name, *value);
+    } else {
+        cJSON_AddNullToObject(json, name);
+    }
+}
+
+void add(cJSON *json, const char *name, const std::optional<Date> &value) {
+    add(json, name, value ? std::optional(to_string(*value)) : std::nullopt);
+}
+
+void add(cJSON *json, const char *name, const std::optional<std::tm> &value) {
+    add(json, name, value ? std::optional(date_time(*value)) : std::nullopt);
+}
+
+cJSON *to_json(const Alarm &alarm) {
+    cJSON *json = cJSON_CreateObject();
+    cJSON_AddNumberToObject(json, "id", alarm.id);
+    cJSON_AddBoolToObject(json, "enabled", alarm.enabled);
+    add(json, "name", alarm.name);
+    add(json, "schedule", std::string(to_string(alarm.schedule)));
+    add(json, "date", alarm.date);
+    cJSON *weekdays = cJSON_AddArrayToObject(json, "weekdays");
+    for (int day = 0; day < 7; ++day) {
+        if (alarm.weekdays >> day & 1) cJSON_AddItemToArray(weekdays, cJSON_CreateNumber(day));
+    }
+    add(json, "paused_until", alarm.paused_until);
+    cJSON_AddBoolToObject(json, "snooze", alarm.snooze);
+    for (const AlarmNumber &number : kAlarmNumbers) {
+        cJSON_AddNumberToObject(json, number.name, alarm.*number.value);
+    }
+    return json;
+}
+
+const char *to_text(MqttStatus status) {
+    switch (status) {
+        case MqttStatus::Off: return "off";
+        case MqttStatus::Connecting: return "connecting";
+        case MqttStatus::Connected: return "connected";
+    }
+    return "";
+}
+
+// The operations
+
+Answer get_status(Core &core, const cJSON *) {
+    const View view = core.view();
+    Json answer = make_answer();
+    cJSON *status = cJSON_AddObjectToObject(answer.get(), "status");
+    add(status, "time", view.now);
+    if (view.next_alarm) {
+        cJSON *next = cJSON_AddObjectToObject(status, "next_alarm");
+        add(next, "time", date_time(view.next_alarm->when));
+        add(next, "name", view.next_alarm->name);
+    } else {
+        cJSON_AddNullToObject(status, "next_alarm");
+    }
+    add(status, "active_alarm", view.active_alarm);
+    add(status, "snooze_until", view.snooze_until);
+    cJSON_AddBoolToObject(status, "ringing", view.ringing);
+    cJSON_AddBoolToObject(status, "switch", view.switch_on);
+
+    cJSON_AddBoolToObject(status, "wifi", view.wifi.connected);
+    add(status, "address", view.wifi.address);
+    cJSON_AddNumberToObject(status, "signal", view.wifi.signal);
+    add(status, "mqtt", std::string(to_text(view.mqtt)));
+
+    add(status, "version", core.device().version);
+    add(status, "last_update", view.update.last_result);
+    cJSON_AddNumberToObject(status, "uptime", static_cast<double>(core.uptime() / 1000));
+    add(status, "restart_reason", core.device().restart_reason);
+    return answer;
+}
+
+Answer get_settings(Core &core, const cJSON *) {
+    Json answer = make_answer();
+    cJSON *settings = cJSON_AddObjectToObject(answer.get(), "settings");
+    for (const TextSetting &setting : kTextSettings) {
+        if (!setting.secret) add(settings, setting.name, core.settings().*setting.value);
+    }
+    for (const NumberSetting &setting : kNumberSettings) {
+        cJSON_AddNumberToObject(settings, setting.name, core.settings().*setting.value);
+    }
+    cJSON *faces = cJSON_AddArrayToObject(answer.get(), "faces");
+    for (const Face &face : core.device().faces) {
+        cJSON *entry = cJSON_CreateObject();
+        add(entry, "id", face.id);
+        add(entry, "name", face.name);
+        cJSON_AddItemToArray(faces, entry);
+    }
+    return answer;
+}
+
+Answer set_settings(Core &core, const cJSON *request) {
+    const cJSON *json = cJSON_GetObjectItemCaseSensitive(request, "settings");
+    if (!cJSON_IsObject(json)) return std::unexpected("settings");
+    Settings settings = core.settings();
+    if (const auto result = read_fields(json, settings); !result) return std::unexpected(result.error());
+    if (const auto result = core.change_settings(settings); !result) return std::unexpected(result.error().reason);
+    return make_answer();
+}
+
+Answer get_alarms(Core &core, const cJSON *) {
+    Json answer = make_answer();
+    cJSON *alarms = cJSON_AddArrayToObject(answer.get(), "alarms");
+    for (const Alarm &alarm : core.alarms()) cJSON_AddItemToArray(alarms, to_json(alarm));
+    return answer;
+}
+
+// An alarm with an ID changes the one that has it, any other alarm is a new one.
+Answer put_alarm(Core &core, const cJSON *request) {
+    const cJSON *json = cJSON_GetObjectItemCaseSensitive(request, "alarm");
+    if (!cJSON_IsObject(json)) return std::unexpected("alarm");
+    Alarm alarm;
+    if (const cJSON *id = cJSON_GetObjectItemCaseSensitive(json, "id")) {
+        const auto alarms = core.alarms();
+        const auto old = read(id, alarm.id) ? std::ranges::find(alarms, alarm.id, &Alarm::id) : alarms.end();
+        if (old == alarms.end()) return std::unexpected("id");
+        alarm = *old;
+    }
+    if (const auto result = read_fields(json, alarm); !result) return std::unexpected(result.error());
+    const auto id = core.put_alarm(alarm);
+    if (!id) return std::unexpected(id.error().reason);
+    Json answer = make_answer();
+    cJSON_AddNumberToObject(answer.get(), "id", *id);
+    return answer;
+}
+
+Answer delete_alarm(Core &core, const cJSON *request) {
+    int id;
+    if (!read(cJSON_GetObjectItemCaseSensitive(request, "id"), id)) return std::unexpected("id");
+    if (const auto result = core.remove_alarm(id); !result) return std::unexpected(result.error().reason);
+    return make_answer();
+}
+
+Answer ring(Core &core, const cJSON *request) {
+    int seconds;
+    if (!read(cJSON_GetObjectItemCaseSensitive(request, "seconds"), seconds) || seconds < 0) {
+        return std::unexpected("seconds");
+    }
+    core.ring(seconds);
+    return make_answer();
+}
+
+Answer stop(Core &core, const cJSON *) {
+    core.stop();
+    return make_answer();
+}
+
+struct Operation {
+    std::string_view name;
+    Answer (*run)(Core &core, const cJSON *request);
+};
+constexpr Operation kOperations[] = {
+    {"get_status", get_status}, {"get_settings", get_settings}, {"set_settings", set_settings},
+    {"get_alarms", get_alarms}, {"put_alarm", put_alarm},       {"delete_alarm", delete_alarm},
+    {"ring", ring},             {"stop", stop},
+};
+
+// cJSON calls itself for every bracket, so a hostile request could use up the stack.
+bool is_nested_too_deeply(std::string_view json) {
+    int depth = 0;
+    bool in_text = false;
+    for (std::size_t i = 0; i < json.size(); ++i) {
+        const char c = json[i];
+        if (in_text) {
+            if (c == '\\') ++i;
+            if (c == '"') in_text = false;
+        } else if (c == '"') {
+            in_text = true;
+        } else if (c == '{' || c == '[') {
+            if (++depth > 4) return true;
+        } else if (c == '}' || c == ']') {
+            --depth;
+        }
+    }
+    return false;
+}
+
+Answer carry_out(Core &core, std::string_view request) {
+    if (is_nested_too_deeply(request)) return std::unexpected("json");
+    const Json json(cJSON_ParseWithLength(request.data(), request.size()));
+    if (!cJSON_IsObject(json.get())) return std::unexpected("json");
+    std::string name;
+    read(cJSON_GetObjectItemCaseSensitive(json.get(), "op"), name);
+    const auto operation = std::ranges::find(kOperations, name, &Operation::name);
+    if (operation == std::end(kOperations)) return std::unexpected("op");
+    return operation->run(core, json.get());
+}
+
+}  // namespace
+
+std::string answer(Core &core, std::string_view request) {
+    Answer result = carry_out(core, request);
+    const Json json = result ? *std::move(result) : make_answer();
+    cJSON_AddBoolToObject(json.get(), "ok", result.has_value());
+    if (!result) add(json.get(), "error", result.error());
+
+    const std::unique_ptr<char, void (*)(void *)> text(cJSON_PrintUnformatted(json.get()), cJSON_free);
+    return text.get();
+}
+
+}  // namespace netbell

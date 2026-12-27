@@ -1,0 +1,155 @@
+#include "api.h"
+
+#include <string>
+
+#include "../core/simulation.h"
+
+namespace netbell {
+namespace {
+
+const std::string kDone = R"({"ok":true})";
+
+std::string refused(const std::string &reason) { return R"({"ok":false,"error":")" + reason + R"("})"; }
+
+struct Client : Simulation {
+    std::string ask(const std::string &request) { return answer(*core, request); }
+    std::string put(const std::string &alarm) { return ask(R"({"op":"put_alarm","alarm":)" + alarm + "}"); }
+    std::string set(const std::string &settings) {
+        return ask(R"({"op":"set_settings","settings":)" + settings + "}");
+    }
+};
+
+TEST_CASE_FIXTURE(Client, "an alarm needs only a time, and everything can be read back") {
+    CHECK(put(R"({"hour":7,"minute":5})") == R"({"id":1,"ok":true})");
+    CHECK(ask(R"({"op":"get_alarms"})") ==
+          R"({"alarms":[{"id":1,"enabled":true,"name":"","schedule":"once","date":"2026-12-28","weekdays":[],)"
+          R"("paused_until":null,"snooze":true,"hour":7,"minute":5,"ring_seconds":30,"pause_seconds":30,)"
+          R"("rings":5,"snooze_minutes":5,"snoozes":3}],"ok":true})");
+}
+
+TEST_CASE_FIXTURE(Client, "an alarm can be given in full") {
+    CHECK(put(R"({"enabled":false,"name":"起床","schedule":"weekdays","weekdays":[1,2,6],)"
+              R"("paused_until":"2027-01-04","snooze":false,"hour":23,"minute":59,"ring_seconds":1,)"
+              R"("pause_seconds":5,"rings":20,"snooze_minutes":30,"snoozes":10})") == R"({"id":1,"ok":true})");
+    Alarm expected = Simulation::on_weekdays(23, 59, 0b1000110);
+    expected.id = 1;
+    expected.enabled = false;
+    expected.name = "起床";
+    expected.paused_until = Date{2027, 1, 4};
+    expected.snooze = false;
+    expected.ring_seconds = 1;
+    expected.pause_seconds = 5;
+    expected.rings = 20;
+    expected.snooze_minutes = 30;
+    expected.snoozes = 10;
+    CHECK(alarm(1) == expected);
+}
+
+TEST_CASE_FIXTURE(Client, "a change keeps every field that it does not name") {
+    put(R"({"hour":7,"minute":5,"name":"起床","schedule":"weekdays","weekdays":[1],"paused_until":"2027-01-04"})");
+    CHECK(put(R"({"id":1,"minute":30})") == R"({"id":1,"ok":true})");
+    CHECK(alarm(1).hour == 7);
+    CHECK(alarm(1).minute == 30);
+    CHECK(alarm(1).name == "起床");
+    CHECK(alarm(1).paused_until == Date{2027, 1, 4});
+    CHECK(put(R"({"id":1,"paused_until":null})") == R"({"id":1,"ok":true})");
+    CHECK(!alarm(1).paused_until);
+}
+
+TEST_CASE_FIXTURE(Client, "an alarm with a wrong field is refused, and nothing changes") {
+    put(R"({"hour":7,"minute":5})");
+    const Alarm before = alarm(1);
+    CHECK(put(R"({"hour":7})") == refused("minute"));
+    CHECK(put(R"({"id":1,"hour":24})") == refused("hour"));
+    CHECK(put(R"({"id":1,"hour":7.5})") == refused("hour"));
+    CHECK(put(R"({"id":1,"hour":"7"})") == refused("hour"));
+    CHECK(put(R"({"id":1,"enabled":1})") == refused("enabled"));
+    CHECK(put(R"({"id":1,"name":7})") == refused("name"));
+    CHECK(put(R"({"id":1,"schedule":"never"})") == refused("schedule"));
+    CHECK(put(R"({"id":1,"date":"2026-02-30"})") == refused("date"));
+    CHECK(put(R"({"id":1,"weekdays":[7]})") == refused("weekdays"));
+    CHECK(put(R"({"id":1,"weekdays":1})") == refused("weekdays"));
+    CHECK(put(R"({"id":1,"colour":1})") == refused("colour"));
+    CHECK(put(R"({"id":2,"hour":8})") == refused("id"));
+    CHECK(put(R"({"id":"1","hour":8})") == refused("id"));
+    CHECK(put("7") == refused("alarm"));
+    CHECK(ask(R"({"op":"put_alarm"})") == refused("alarm"));
+    CHECK(alarm(1) == before);
+}
+
+TEST_CASE_FIXTURE(Client, "alarms can be deleted") {
+    put(R"({"hour":7,"minute":5})");
+    CHECK(ask(R"({"op":"delete_alarm","id":2})") == refused("id"));
+    CHECK(ask(R"({"op":"delete_alarm"})") == refused("id"));
+    CHECK(ask(R"({"op":"delete_alarm","id":1})") == kDone);
+    CHECK(ask(R"({"op":"get_alarms"})") == R"({"alarms":[],"ok":true})");
+}
+
+TEST_CASE_FIXTURE(Client, "settings can be read and changed, but passwords cannot be read") {
+    CHECK(set(R"({"identifier":"bed-1","mqtt_host":"broker.example","mqtt_password":"secret 1","volume":70})") ==
+          kDone);
+    CHECK(set(R"({"lan_password":"secret 2","mqtt_port":1234})") == kDone);
+    CHECK(core->settings().mqtt_password == "secret 1");
+    CHECK(core->settings().lan_password == "secret 2");
+
+    const std::string settings = ask(R"({"op":"get_settings"})");
+    CHECK(settings == R"({"settings":{"identifier":"bed-1","time_zone":"JST-9","face":"analog",)"
+                      R"("mqtt_host":"broker.example","mqtt_user":"","update_url":"","volume":70,)"
+                      R"("bell_strength":20,"mqtt_port":1234},)"
+                      R"("faces":[{"id":"analog","name":"Analog"},{"id":"digital","name":"Digital"}],"ok":true})");
+    for (const char *request : {"get_status", "get_settings", "get_alarms"}) {
+        CHECK_FALSE(ask(R"({"op":")" + std::string(request) + R"("})").contains("secret"));
+    }
+}
+
+TEST_CASE_FIXTURE(Client, "a wrong setting is refused with its name, and nothing changes") {
+    const Settings before = core->settings();
+    CHECK(set(R"({"volume":50,"identifier":"Bed"})") == refused("identifier"));
+    CHECK(set(R"({"volume":101})") == refused("volume"));
+    CHECK(set(R"({"volume":"50"})") == refused("volume"));
+    CHECK(set(R"({"face":"round"})") == refused("face"));
+    CHECK(set(R"({"update_url":"http://example.org/netbell.bin"})") == refused("update_url"));
+    CHECK(set(R"({"wifi":"x"})") == refused("wifi"));
+    CHECK(ask(R"({"op":"set_settings"})") == refused("settings"));
+    CHECK(core->settings() == before);
+}
+
+TEST_CASE_FIXTURE(Client, "the bell can be rung and stopped") {
+    CHECK(ask(R"({"op":"ring","seconds":10})") == kDone);
+    CHECK(motor.running);
+    CHECK(ask(R"({"op":"stop"})") == kDone);
+    CHECK(!motor.running);
+    CHECK(ask(R"({"op":"ring","seconds":-1})") == refused("seconds"));
+    CHECK(ask(R"({"op":"ring"})") == refused("seconds"));
+    CHECK(!motor.running);
+}
+
+TEST_CASE_FIXTURE(Client, "the status shows what the clock is doing") {
+    put(R"({"hour":7,"minute":0,"name":"起床","schedule":"weekdays","weekdays":[1]})");
+    core->report(WifiStatus{true, "192.0.2.7", -61});
+    core->report(MqttStatus::Connected);
+    run_until("07:00:10");
+    press();
+    CHECK(ask(R"({"op":"get_status"})") ==
+          R"({"status":{"time":"2026-12-28T07:00:10","next_alarm":{"time":"2027-01-04T07:00:00","name":"起床"},)"
+          R"("active_alarm":"起床","snooze_until":"2026-12-28T07:05:10","ringing":false,"switch":true,"wifi":true,)"
+          R"("address":"192.0.2.7","signal":-61,"mqtt":"connected","version":"1.0","last_update":"",)"
+          R"("uptime":3610,"restart_reason":"power on"},"ok":true})");
+    cut_power();
+    CHECK(ask(R"({"op":"get_status"})").contains(R"("time":null,"next_alarm":null,"active_alarm":null)"));
+}
+
+TEST_CASE_FIXTURE(Client, "anything that is not a request is refused") {
+    CHECK(ask("") == refused("json"));
+    CHECK(ask("{") == refused("json"));
+    CHECK(ask("[]") == refused("json"));
+    CHECK(ask("7") == refused("json"));
+    CHECK(ask("{}") == refused("op"));
+    CHECK(ask(R"({"op":7})") == refused("op"));
+    CHECK(ask(R"({"op":"explode"})") == refused("op"));
+    CHECK(ask(std::string(100'000, '[')) == refused("json"));
+    CHECK(put(R"({"hour":7,"minute":5,"name":"[[[[[{{{{{\"]"})") == R"({"id":1,"ok":true})");
+}
+
+}  // namespace
+}  // namespace netbell

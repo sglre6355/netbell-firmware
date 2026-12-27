@@ -1,0 +1,133 @@
+#pragma once
+
+#include <ctime>
+#include <expected>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/alarm.h"
+#include "core/ports.h"
+#include "core/refusal.h"
+#include "core/settings.h"
+
+namespace netbell {
+
+struct Face {
+    std::string id;
+    std::string name;
+};
+
+// What is known about the device when the firmware starts.
+struct Device {
+    std::string default_identifier;
+    std::string new_lan_password;  // becomes the password if there is none yet
+    std::vector<Face> faces;       // at least one
+    std::string version;
+    std::string restart_reason;
+};
+
+// What the adapters report about their part.
+struct WifiStatus {
+    bool connected = false;
+    std::string address;
+    int signal = 0;  // dBm
+    bool operator==(const WifiStatus &) const = default;
+};
+enum class MqttStatus { Off, Connecting, Connected };
+struct PairingCodes {
+    std::string qr;      // the text in the QR code
+    std::string digits;
+    bool operator==(const PairingCodes &) const = default;
+};
+struct UpdateStatus {
+    std::optional<int> progress;  // in percent, while an update is being installed
+    std::string last_result;
+    bool operator==(const UpdateStatus &) const = default;
+};
+
+// What the button is about to do.
+enum class Hint {
+    None,
+    HoldForSetup,     // go on holding to start setup mode
+    ReleaseForSetup,  // let go to start setup mode
+    ConfirmReset,     // press again to erase everything
+};
+
+// Everything there is to show or to send. A copy, so any task may keep it.
+struct View {
+    struct NextAlarm {
+        std::tm when;
+        std::string name;
+    };
+    std::optional<std::tm> now;  // local time, empty while the time is unknown
+    std::optional<NextAlarm> next_alarm;
+    std::optional<std::string> active_alarm;  // its name
+    std::optional<std::tm> snooze_until;
+    bool ringing = false;
+    bool switch_on = false;
+    Hint hint = Hint::None;
+    bool setup_mode = false;
+    WifiStatus wifi;
+    MqttStatus mqtt = MqttStatus::Off;
+    PairingCodes pairing;
+    UpdateStatus update;
+    Settings settings;
+};
+
+// The one interface to everything the clock does. It knows nothing of the paths that requests come from.
+// All calls have to come from one task.
+class Core {
+public:
+    struct Ports {
+        Clock &clock;
+        Motor &motor;
+        Speaker &speaker;
+        Storage &storage;
+        System &system;
+    };
+
+    Core(const Ports &ports, Device device);
+    ~Core();
+
+    // To be called every 20 ms, for the first time before anything else.
+    void tick(bool button_down, bool switch_on);
+
+    // The bell. A command is a whole number of seconds or "stop", anything else is ignored.
+    void ring_command(std::string_view command);
+    void ring(std::int64_t seconds);
+    void stop();
+
+    // Settings and alarms. A change is checked as a whole before any of it is stored.
+    const Settings &settings() const;
+    std::expected<void, Refusal> change_settings(const Settings &settings);
+    std::vector<Alarm> alarms() const;
+    std::expected<int, Refusal> put_alarm(const Alarm &alarm);  // without an ID, it adds a new one
+    std::expected<void, Refusal> remove_alarm(int id);
+
+    // Setup mode ends by itself 10 minutes after the last activity.
+    void start_setup_mode();
+    void report_activity();
+    void report_step(bool success);  // a step in setup mode is over, such as connecting to Wi-Fi
+
+    void report(const WifiStatus &status);
+    void report(MqttStatus status);
+    void report(const PairingCodes &codes);
+    void report(const UpdateStatus &status);
+
+    // Whether a firmware update may restart the clock now.
+    bool may_restart(bool automatic);
+
+    const Device &device() const;
+    Millis uptime() const;
+    View view() const;
+    bool take_change();  // true if the view has changed since the last call
+
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
+
+}  // namespace netbell

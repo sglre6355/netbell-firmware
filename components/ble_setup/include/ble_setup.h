@@ -9,12 +9,13 @@ struct ble_gatt_svc_def;
 
 namespace netbell {
 
+class Updater;
 class Wifi;
 
 // The setup over BLE, described in docs/ble.md. It is open only in setup mode.
 class BleSetup {
 public:
-    BleSetup(CoreTask &core, Wifi &wifi);
+    BleSetup(CoreTask &core, Wifi &wifi, Updater &updater);
     ~BleSetup();
 
     // Matter runs the BLE stack and has to offer these services.

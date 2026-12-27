@@ -6,7 +6,7 @@ services:
 | Service | UUID | Used for |
 |---|---|---|
 | [Improv Wi-Fi](https://www.improv-wifi.com/ble/) | `00467768-6228-2272-4663-277478268000` | The Wi-Fi network |
-| netbell | `185150d3-2c53-49ed-ae23-064a5d3f1760` | Settings, alarms and ring commands |
+| netbell | `185150d3-2c53-49ed-ae23-064a5d3f1760` | Settings, alarms, ring commands and firmware |
 
 ## Connection
 
@@ -47,6 +47,7 @@ The netbell service has these characteristics:
 |---|---|---|
 | Request | `185150d3-2c53-49ed-ae23-064a5d3f1761` | write with response |
 | Response | `185150d3-2c53-49ed-ae23-064a5d3f1762` | notify |
+| Firmware | `185150d3-2c53-49ed-ae23-064a5d3f1763` | write with response |
 
 Turn on the notifications of the response characteristic first. Then write a request, which is a
 JSON object. The clock sends one response to each request, also a JSON object, in the order of the
@@ -165,3 +166,31 @@ active alarm. While the slide switch is off, the clock accepts `ring` but stays 
 | `last_update` | result of the last update, a text for the user, empty if there was none |
 | `uptime` | seconds since the last restart |
 | `restart_reason` | reason for that restart, a text for the user |
+
+## Firmware
+
+The image goes to the firmware characteristic. The first byte of a write tells what follows:
+
+| First byte | Then |
+|---|---|
+| 0 | Size of the image in bytes, as a 32-bit number, lowest byte first. This starts an upload. |
+| 1 | The next bytes of the image, up to 511 |
+
+1. Start the upload, then write the image from its beginning to its end. Wait for the response to
+   each write before the next one.
+2. The response to the last write takes a few seconds, because the clock first checks the size and
+   the [signature](build.md#signing-key) of the image. If the write succeeds, the image is
+   installed.
+3. The clock restarts by itself about two seconds later. If the bell rings, or an alarm is active or
+   due within 10 minutes, it waits until that is over.
+4. After the restart, the clock starts setup mode by itself. Look for it and connect to it again.
+   `get_status` then tells the new `version`.
+
+If the clock refuses a write, it answers with the error code `0x80` and drops the image. The same
+happens to an unfinished image when the connection ends. `last_update` in the status then tells why,
+and the upload has to start from the beginning.
+
+The clock does not accept an upload while it installs an update by itself or tries out a new image.
+
+A new image has to prove itself, see [requirements.md](requirements.md#firmware-updates). If it does
+not manage to start setup mode, the previous image comes back within minutes.

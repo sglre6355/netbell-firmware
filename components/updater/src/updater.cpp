@@ -1,0 +1,273 @@
+#include "updater.h"
+
+#include <esp_app_desc.h>
+#include <esp_check.h>
+#include <esp_log.h>
+#include <esp_ota_ops.h>
+#include <esp_system.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <freertos/task.h>
+
+#include <cstdint>
+#include <utility>
+
+#include "remote_image.h"
+#include "update_log.h"
+
+namespace netbell {
+namespace {
+
+const char *const TAG = "updater";
+
+constexpr int kStackSize = 8 * 1024;
+constexpr int kPriority = 3;
+
+constexpr std::int64_t kSecond = 1'000'000;  // of esp_timer
+constexpr std::int64_t kTrial = 5 * 60 * kSecond;
+constexpr std::int64_t kDay = 24 * 60 * 60 * kSecond;
+constexpr std::int64_t kRetry = 60 * 60 * kSecond;
+
+const std::string kDamaged = "受け取ったファームウェアは使えません";
+const std::string kInterrupted = "ファームウェアの受信が途中で切れました";
+
+std::string running_version() { return esp_app_get_description()->version; }
+
+bool is_on_trial() {
+    esp_ota_img_states_t state;
+    return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+           state == ESP_OTA_IMG_PENDING_VERIFY;
+}
+
+TaskHandle_t start_task(const char *name, TaskFunction_t function, void *updater) {
+    TaskHandle_t task;
+    const bool started = xTaskCreate(function, name, kStackSize, updater, kPriority, &task) == pdPASS;
+    ESP_ERROR_CHECK(started ? ESP_OK : ESP_ERR_NO_MEM);
+    return task;
+}
+
+}  // namespace
+
+struct Updater::IncomingImage {
+    const esp_partition_t *slot;
+    std::size_t size;
+    std::size_t received = 0;
+    esp_ota_handle_t handle = 0;
+    bool installed = false;
+    SemaphoreHandle_t checked = xSemaphoreCreateBinary();
+
+    ~IncomingImage() { vSemaphoreDelete(checked); }
+};
+
+Updater::Updater(CoreTask &core, Storage &storage)
+    : core_(core),
+      log_(std::make_unique<UpdateLog>(storage)),
+      trial_(log_->start(is_on_trial())),
+      slot_is_taken_(trial_.has_value()) {
+    status_.last_result = log_->last_result();
+    report_progress(std::nullopt);
+
+    if (trial_) {
+        esp_timer_create_args_t args = {};
+        args.name = "trial";
+        args.callback = [](void *self) { static_cast<Updater *>(self)->limit_trial(); };
+        args.arg = this;
+        ESP_ERROR_CHECK(esp_timer_create(&args, &trial_timer_));
+        ESP_ERROR_CHECK(esp_timer_start_periodic(trial_timer_, kSecond));
+    }
+    task_ = start_task("updater", [](void *self) { static_cast<Updater *>(self)->run(); }, this);
+}
+
+Updater::~Updater() = default;
+
+bool Updater::needs_setup_service() const { return trial_ == UpdatePath::Ble; }
+
+void Updater::setup_service_started() {
+    setup_service_started_ = true;
+    wake_task();
+}
+
+void Updater::update(const View &view) {
+    {
+        const std::lock_guard lock(mutex_);
+        if (url_ == view.settings.update_url && has_wifi_ == view.wifi.connected) return;
+        url_ = view.settings.update_url;
+        has_wifi_ = view.wifi.connected;
+    }
+    wake_task();
+}
+
+std::string Updater::url_if_online() {
+    const std::lock_guard lock(mutex_);
+    return has_wifi_ ? url_ : "";
+}
+
+void Updater::wake_task() { xTaskNotifyGive(static_cast<TaskHandle_t>(task_)); }
+
+void Updater::wait(int seconds) { ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(seconds * 1000)); }
+
+void Updater::run() {
+    if (trial_) try_out_running_image();
+
+    std::string last_url;
+    std::int64_t next_look = 0;
+    while (true) {
+        const std::string url = url_if_online();
+        if (!url.empty() && (url != last_url || esp_timer_get_time() >= next_look)) {
+            const bool answered = look_for_update(url);
+            last_url = url;
+            next_look = esp_timer_get_time() + (answered ? kDay : kRetry);
+        }
+        wait(60);
+    }
+}
+
+// --- The trial of a new image ---
+
+void Updater::try_out_running_image() {
+    while (!has_proof()) wait(10);
+    if (esp_timer_get_time() >= kTrial) vTaskSuspend(nullptr);  // too late, see below
+
+    ESP_ERROR_CHECK(esp_timer_stop(trial_timer_));
+    log_->pass_trial(running_version());
+    ESP_ERROR_CHECK(esp_ota_mark_app_valid_cancel_rollback());
+    report_result(log_->last_result());
+    slot_is_taken_ = false;
+}
+
+bool Updater::has_proof() {
+    if (trial_ == UpdatePath::Ble) return setup_service_started_;
+    const std::string url = url_if_online();
+    return !url.empty() && RemoteImage(url).version();
+}
+
+// Every second during a trial. The updater's own task could not do this, because it may be waiting for a
+// server that never answers. After a restart, the bootloader goes back to the old image by itself.
+void Updater::limit_trial() {
+    if (esp_timer_get_time() < kTrial) return;
+    core_.post([this](Core &core) {
+        if (is_on_trial() && core.may_restart(trial_ == UpdatePath::Wifi)) esp_restart();
+    });
+}
+
+// --- Automatic updates ---
+
+bool Updater::look_for_update(const std::string &url) {
+    RemoteImage image(url);
+    const auto version = image.version();
+    if (!version) return false;
+    if (*version == running_version() || log_->has_failed(*version)) return true;
+    if (slot_is_taken_.exchange(true)) return false;
+    install(image, *version);
+    slot_is_taken_ = false;
+    return true;
+}
+
+// Returns only if it does not work.
+void Updater::install(RemoteImage &image, const std::string &version) {
+    ESP_LOGI(TAG, "installing %s", version.c_str());
+    do {
+        report_progress(image.percent());
+    } while (image.load());
+    if (!image.install()) return report_result(version + "をインストールできませんでした");
+    log_->add_trial(UpdatePath::Wifi, version);
+    restart_when_allowed(true);
+}
+
+// --- An image that comes in pieces ---
+
+bool Updater::start_image(std::size_t size) {
+    drop_image();
+    if (slot_is_taken_.exchange(true)) return false;
+    image_ = std::make_unique<IncomingImage>(esp_ota_get_next_update_partition(nullptr), size);
+    if (size == 0 || size > image_->slot->size ||
+        esp_ota_begin(image_->slot, OTA_WITH_SEQUENTIAL_WRITES, &image_->handle) != ESP_OK) {
+        discard_image(kDamaged);
+        return false;
+    }
+    report_progress(0);
+    return true;
+}
+
+bool Updater::add_to_image(std::string_view piece) {
+    if (!image_) return false;
+    image_->received += piece.size();
+    if (image_->received > image_->size || esp_ota_write(image_->handle, piece.data(), piece.size()) != ESP_OK) {
+        esp_ota_abort(image_->handle);
+        discard_image(kDamaged);
+        return false;
+    }
+    report_progress(static_cast<int>(100ULL * image_->received / image_->size));
+    if (image_->received < image_->size) return true;
+
+    // Checking the signature takes more stack than the caller may have.
+    start_task("install", [](void *self) { static_cast<Updater *>(self)->install_incoming_image(); }, this);
+    xSemaphoreTake(image_->checked, portMAX_DELAY);
+    const bool installed = image_->installed;
+    if (installed) {
+        image_.reset();
+    } else {
+        discard_image(kDamaged);
+    }
+    return installed;
+}
+
+void Updater::drop_image() {
+    if (!image_) return;
+    esp_ota_abort(image_->handle);
+    discard_image(kInterrupted);
+}
+
+void Updater::discard_image(const std::string &reason) {
+    image_.reset();
+    report_result(reason);
+    report_step(false);
+    slot_is_taken_ = false;
+}
+
+void Updater::install_incoming_image() {
+    esp_app_desc_t description;
+    const bool installed = esp_ota_end(image_->handle) == ESP_OK &&
+                           esp_ota_set_boot_partition(image_->slot) == ESP_OK &&
+                           esp_ota_get_partition_description(image_->slot, &description) == ESP_OK;
+    if (installed) {
+        log_->add_trial(UpdatePath::Ble, description.version);
+        report_step(true);
+    }
+    image_->installed = installed;
+    xSemaphoreGive(image_->checked);  // from here on, the image may be gone
+    if (!installed) vTaskDelete(nullptr);
+
+    vTaskDelay(pdMS_TO_TICKS(2000));  // the answer still has to reach the sender
+    restart_when_allowed(false);
+}
+
+// --- Common ---
+
+void Updater::restart_when_allowed(bool automatic) {
+    while (true) {
+        // In the core's task, so that nothing can begin to ring in between
+        core_.run([&](Core &core) {
+            if (core.may_restart(automatic)) esp_restart();
+        });
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+}
+
+void Updater::report_progress(std::optional<int> percent) {
+    status_.progress = percent;
+    core_.post([status = status_](Core &core) { core.report(status); });
+}
+
+void Updater::report_result(const std::string &result) {
+    log_->set_last_result(result);
+    status_.last_result = result;
+    report_progress(std::nullopt);
+}
+
+void Updater::report_step(bool success) {
+    core_.post([success](Core &core) { core.report_step(success); });
+}
+
+}  // namespace netbell

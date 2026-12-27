@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <string>
 #include <string_view>
@@ -14,6 +15,7 @@
 #include "api.h"
 #include "improv.h"
 #include "message.h"
+#include "updater.h"
 #include "wifi.h"
 #include "worker.h"
 
@@ -33,6 +35,11 @@ constexpr int kNotificationOverhead = 3;
 constexpr int kRetryMs = 20;
 constexpr int kMaxRetries = 250;  // 5 seconds
 constexpr int kSpareBuffers = 8;  // the BLE stack needs some itself
+
+// The values of the firmware characteristic
+constexpr char kFirmwareStart = 0;
+constexpr char kFirmwareData = 1;
+constexpr int kFirmwareRefused = 0x80;  // the first error code that applications may use
 
 // The BLE stack stores the bytes the other way round.
 consteval ble_uuid128_t uuid(std::string_view text) {
@@ -57,6 +64,7 @@ constexpr ble_uuid16_t kImprovServiceData = {{BLE_UUID_TYPE_16}, 0x4677};
 constexpr ble_uuid128_t kService = uuid("185150d3-2c53-49ed-ae23-064a5d3f1760");
 constexpr ble_uuid128_t kRequest = uuid("185150d3-2c53-49ed-ae23-064a5d3f1761");
 constexpr ble_uuid128_t kResponse = uuid("185150d3-2c53-49ed-ae23-064a5d3f1762");
+constexpr ble_uuid128_t kFirmware = uuid("185150d3-2c53-49ed-ae23-064a5d3f1763");
 
 ble_gatt_svc_def service(const ble_uuid128_t &uuid, const ble_gatt_chr_def *characteristics) {
     ble_gatt_svc_def service = {};
@@ -83,9 +91,10 @@ os_mbuf *encode(const ble_hs_adv_fields &fields) {
 // what clients do, and Wi-Fi about its result. Everything that takes time is a job for a task of its own.
 class BleSetup::Impl {
 public:
-    Impl(CoreTask &core, Wifi &wifi)
+    Impl(CoreTask &core, Wifi &wifi, Updater &updater)
         : core_(core),
           wifi_(wifi),
+          updater_(updater),
           improv_({.notify = [this](Improv::Value value) { ble_gatts_chr_updated(handle_of(value)); },
                    .device_info = [this] { return device_info(); },
                    .connect = [this](const std::string &ssid,
@@ -150,10 +159,34 @@ private:
         });
     }
 
+    // Not a job, so that the client learns whether it worked and sends no faster than the flash can write.
+    int firmware(std::uint16_t connection, const std::string &value) {
+        const std::string_view content = std::string_view(value).substr(std::min<std::size_t>(1, value.size()));
+        bool accepted = false;
+        if (value.starts_with(kFirmwareData)) {
+            accepted = connection == firmware_client_ && updater_.add_to_image(content);
+        } else if (value.starts_with(kFirmwareStart) && content.size() == sizeof(std::uint32_t)) {
+            std::uint32_t size;
+            std::memcpy(&size, content.data(), sizeof size);
+            accepted = updater_.start_image(size);
+            firmware_client_ = connection;
+            request_short_intervals(connection);
+        }
+        if (!accepted && connection == firmware_client_) updater_.drop_image();
+        return accepted ? 0 : kFirmwareRefused;
+    }
+
     int hand_over(Worker::Job job) {
         if (worker_.waiting_jobs() >= kMaxWaitingJobs) return BLE_ATT_ERR_INSUFFICIENT_RES;
         worker_.post(std::move(job));
         return 0;
+    }
+
+    static void request_short_intervals(std::uint16_t connection) {
+        ble_gap_upd_params params = {};
+        params.itvl_min = params.itvl_max = BLE_GAP_CONN_ITVL_MS(15);
+        params.supervision_timeout = BLE_GAP_SUPERVISION_TIMEOUT_MS(5000);
+        ble_gap_update_params(connection, &params);  // if the client does not want it, it only takes longer
     }
 
     int on_event(const ble_gap_event &event) {
@@ -165,6 +198,7 @@ private:
                 });
                 break;
             case BLE_GAP_EVENT_DISCONNECT:
+                if (event.disconnect.conn.conn_handle == firmware_client_) updater_.drop_image();
                 worker_.post([this, connection = event.disconnect.conn.conn_handle] {
                     remove_client(connection);
                     advertise_again();
@@ -182,7 +216,7 @@ private:
         ble_gap_event_listener_register(
             &listener_, [](ble_gap_event *event, void *self) { return static_cast<Impl *>(self)->on_event(*event); },
             this);
-        if (configure_advertisement(name)) advertise();
+        if (configure_advertisement(name) && advertise()) updater_.setup_service_started();
     }
 
     void close() {
@@ -305,7 +339,11 @@ private:
 
     CoreTask &core_;
     Wifi &wifi_;
+    Updater &updater_;
     std::atomic<bool> open_ = false;
+
+    // Only for the task of the BLE stack
+    std::uint16_t firmware_client_ = BLE_HS_CONN_HANDLE_NONE;
 
     // Only for jobs, apart from reading the values of Improv
     Improv improv_;
@@ -327,9 +365,10 @@ private:
         characteristic(kImprovCapabilities, read<&Impl::improv_capabilities>, BLE_GATT_CHR_F_READ),
         {},
     };
-    const ble_gatt_chr_def characteristics_[3] = {
+    const ble_gatt_chr_def characteristics_[4] = {
         characteristic(kRequest, write<&Impl::request>, BLE_GATT_CHR_F_WRITE),
         characteristic(kResponse, read<&Impl::no_value>, BLE_GATT_CHR_F_NOTIFY, &response_handle_),
+        characteristic(kFirmware, write<&Impl::firmware>, BLE_GATT_CHR_F_WRITE),
         {},
     };
     const std::vector<ble_gatt_svc_def> services_ = {service(kImprovService, improv_characteristics_),
@@ -338,7 +377,8 @@ private:
     Worker worker_{"ble_setup", kStackSize, kPriority};
 };
 
-BleSetup::BleSetup(CoreTask &core, Wifi &wifi) : impl_(std::make_unique<Impl>(core, wifi)) {}
+BleSetup::BleSetup(CoreTask &core, Wifi &wifi, Updater &updater)
+    : impl_(std::make_unique<Impl>(core, wifi, updater)) {}
 
 BleSetup::~BleSetup() = default;
 

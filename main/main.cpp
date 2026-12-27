@@ -20,6 +20,7 @@
 #include "mqtt_remote.h"
 #include "nvs_storage.h"
 #include "system_clock.h"
+#include "updater.h"
 #include "wifi.h"
 
 using namespace netbell;
@@ -37,6 +38,7 @@ extern "C" void app_main() {
 
     start_storage();
     static NvsStorage storage(NvsStorage::Area::User);
+    static NvsStorage permanent_storage(NvsStorage::Area::Permanent);
     static FactoryReset factory_reset;
     static SystemClock clock;
     const Core::Ports ports{clock, motor, speaker, storage, factory_reset};
@@ -50,17 +52,19 @@ extern "C" void app_main() {
     static Wifi wifi([](const WifiStatus &status) {
         core.post([status](Core &core) { core.report(status); });
     });
-    static BleSetup ble_setup(core, wifi);
+    static Updater updater(core, permanent_storage);
+    static BleSetup ble_setup(core, wifi, updater);
     static LanPage lan_page(core);
     static MatterNode matter(core, storage, ble_setup.services());  // starts Wi-Fi and Bluetooth
     static MqttRemote mqtt(core);
     core.add_listener([](const View &view) {
+        updater.update(view);
         ble_setup.update(view);
         lan_page.update(view);
         matter.update(view);
         mqtt.update(view);
     });
-    if (!wifi.has_network()) {
+    if (!wifi.has_network() || updater.needs_setup_service()) {
         core.post([](Core &core) { core.start_setup_mode(); });
     }
 

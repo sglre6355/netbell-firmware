@@ -1,1 +1,10 @@
 .direnv/
+
+# Build output
+/build*/
+/managed_components/
+/sdkconfig
+/sdkconfig.old
+
+# Signing keys never belong into this repository
+*.pem

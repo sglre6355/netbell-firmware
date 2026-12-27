@@ -1,0 +1,9 @@
+# Final once the clock is assembled: an update cannot change this table.
+#
+# Name,  Type, SubType, Offset,   Size
+otadata, data, ota,     0x9000,   0x2000
+ota_0,   app,  ota_0,   0x10000,  0x300000
+ota_1,   app,  ota_1,   0x310000, 0x300000
+nvs,     data, nvs,     0x610000, 0x40000
+# Not used yet. An update may give it a purpose.
+spare,   data, 0x40,    0x650000, 0x1B0000

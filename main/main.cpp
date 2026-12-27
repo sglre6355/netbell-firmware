@@ -1,5 +1,7 @@
 #include "bell_motor.h"
 #include "display.h"
+#include "i2s_speaker.h"
+#include "inputs.h"
 #include "io_expander.h"
 #include "lcd.h"
 
@@ -14,4 +16,6 @@ extern "C" void app_main() {
 
     static Display display(lcd);
     display.show({});
+    static Inputs inputs(expander);
+    static I2sSpeaker speaker;
 }

@@ -52,11 +52,12 @@ extern "C" void app_main() {
     });
     static BleSetup ble_setup(core, wifi);
     static LanPage lan_page(core);
-    static MatterNode matter(storage, ble_setup.services());  // starts Wi-Fi and Bluetooth
+    static MatterNode matter(core, storage, ble_setup.services());  // starts Wi-Fi and Bluetooth
     static MqttRemote mqtt(core);
     core.add_listener([](const View &view) {
         ble_setup.update(view);
         lan_page.update(view);
+        matter.update(view);
         mqtt.update(view);
     });
     if (!wifi.has_network()) {

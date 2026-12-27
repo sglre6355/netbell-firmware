@@ -131,9 +131,9 @@ presses count, and the display shows what will happen while the button is held:
 
 - Sets up Wi-Fi, MQTT, alarms and the other settings, and updates the firmware when Wi-Fi is not
   available.
-- The firmware defines the BLE interface and does not depend on any client. Describe the interface
-  in a new `docs/ble.md`, because a separate project, a web page for phone browsers (Web Bluetooth),
-  will be built against it.
+- The firmware defines the BLE interface and does not depend on any client. [ble.md](ble.md)
+  describes the interface, because a separate project, a web page for phone browsers (Web
+  Bluetooth), will be built against it.
 - Shares one BLE stack with Matter, which can host
   [extra services](https://project-chip.github.io/connectedhomeip-doc/platforms/esp32/ble_settings.html)
   (`ConfigureExtraServices`).

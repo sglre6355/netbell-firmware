@@ -1,0 +1,167 @@
+# BLE setup service
+
+A client, such as a web page in a phone's browser, sets up the clock over BLE. The clock offers two
+services:
+
+| Service | UUID | Used for |
+|---|---|---|
+| [Improv Wi-Fi](https://www.improv-wifi.com/ble/) | `00467768-6228-2272-4663-277478268000` | The Wi-Fi network |
+| netbell | `185150d3-2c53-49ed-ae23-064a5d3f1760` | Settings, alarms and ring commands |
+
+## Connection
+
+- Both services are open only in [setup mode](requirements.md#setup-mode). When it ends, the clock
+  closes the connection. Every read and write counts as activity and keeps setup mode on.
+- There is no password and no Bluetooth pairing.
+- The clock advertises the Improv service, together with Improv's service data. The scan response
+  holds its name, `netbell-<identifier>`, as it was when setup mode started. The advertisement ends
+  when a client connects, and starts again when that client leaves.
+- **The Bluetooth address is random and changes with every start of setup mode.** So look for the
+  clock again after it has restarted.
+
+With Web Bluetooth, find the clock by the Improv service, and name the other one as well, because
+the browser blocks all others:
+
+```js
+const device = await navigator.bluetooth.requestDevice({
+  filters: [{ services: ["00467768-6228-2272-4663-277478268000"] }],
+  optionalServices: ["185150d3-2c53-49ed-ae23-064a5d3f1760"],
+});
+```
+
+## Wi-Fi
+
+The clock follows Improv Wi-Fi with these choices:
+
+- It starts in the state "authorized", because only someone at the clock can start setup mode.
+- It knows the commands "send Wi-Fi settings" (1) and "device info" (3).
+- The result of the Wi-Fi settings is the address of the LAN page as `http://<IP address>`.
+- If the clock cannot connect within half a minute, it reports the error "unable to connect" and
+  goes back to the network from before.
+
+## Requests
+
+The netbell service has these characteristics:
+
+| Characteristic | UUID | Access |
+|---|---|---|
+| Request | `185150d3-2c53-49ed-ae23-064a5d3f1761` | write with response |
+| Response | `185150d3-2c53-49ed-ae23-064a5d3f1762` | notify |
+
+Turn on the notifications of the response characteristic first. Then write a request, which is a
+JSON object. The clock sends one response to each request, also a JSON object, in the order of the
+requests. All text is UTF-8.
+
+**Requests and responses travel in pieces**, because a write or a notification holds little. Every
+piece starts with one byte that is not part of the text:
+
+| Bit | Meaning |
+|---|---|
+| 0 | This is the first piece |
+| 1 | This is the last piece |
+
+So a text that fits into one piece starts with the byte 3. A piece has at most 512 bytes, this byte
+included. Join the bytes of all pieces before you decode them, because a character can lie across
+two of them. A request can have up to 8 KB.
+
+While too many pieces are waiting, the clock refuses a write with the error code `0x11`. Write the
+same piece again a little later.
+
+The field `op` names what to do:
+
+| `op` | More fields of the request | Fields of the response |
+|---|---|---|
+| `get_status` | | `status` |
+| `get_settings` | | `settings`, `faces` |
+| `set_settings` | `settings` | |
+| `get_alarms` | | `alarms` |
+| `put_alarm` | `alarm` | `id` |
+| `delete_alarm` | `id` | |
+| `ring` | `seconds` | |
+| `stop` | | |
+
+Every response also has the field `ok`. If it is `false`, nothing has changed, and `error` tells
+why:
+
+| `error` | Meaning |
+|---|---|
+| the name of a field | Its value does not fit, or the field does not exist |
+| `json` | The request is not a JSON object, or it is too long |
+| `op` | There is no such operation |
+| `id` | There is no alarm with this ID |
+| `full` | There are 50 alarms already |
+| `storage` | The clock could not store the change. If the request has several settings, some of them may have changed all the same |
+
+```json
+{"op": "put_alarm", "alarm": {"hour": 7, "minute": 0, "schedule": "weekdays", "weekdays": [1, 2, 3, 4, 5]}}
+{"id": 1, "ok": true}
+{"op": "set_settings", "settings": {"volume": 200}}
+{"ok": false, "error": "volume"}
+```
+
+Ignore fields that you do not know, because later versions may add some. The
+[LAN page](requirements.md#lan-page) sends the same requests, as `POST /api`.
+
+### Settings
+
+`set_settings` changes only the fields that the request contains. What they mean is in
+[requirements.md](requirements.md#settings-and-alarms).
+
+| Field | Value |
+|---|---|
+| `identifier` | 1 to 20 lowercase letters, digits and hyphens |
+| `time_zone` | text in POSIX format, up to 64 characters |
+| `face` | an ID from `faces` |
+| `volume`, `bell_strength` | 0 to 100 |
+| `mqtt_host` | host name or IPv4 address, up to 128 characters, empty to turn MQTT off |
+| `mqtt_port` | 1 to 65535, 8883 by default |
+| `mqtt_user` | up to 128 characters |
+| `mqtt_password` | up to 256 characters, cannot be read |
+| `update_url` | an address that starts with `https://`, up to 256 characters, or empty |
+| `lan_password` | 1 to 64 characters, cannot be read |
+
+`faces` lists the clock faces to choose from, each with its `id` and its `name`.
+
+### Alarms
+
+`put_alarm` without an `id` adds an alarm, and the response tells its ID. With an `id` it changes
+that alarm, and every field that is left out keeps its value. Limits and defaults are in
+[alarms.md](alarms.md).
+
+| Field | Value |
+|---|---|
+| `id` | 1 to 50 |
+| `enabled` | `true` or `false` |
+| `name` | text |
+| `hour`, `minute` | numbers, needed for a new alarm |
+| `schedule` | `once`, `date` or `weekdays` |
+| `date` | such as `"2026-12-28"`. Needed for the schedule `date`, where it must not be over. For `once` the clock works it out. |
+| `weekdays` | list of numbers from 0 (Sunday) to 6 (Saturday), for the schedule `weekdays` |
+| `paused_until` | a date or `null`, for the schedule `weekdays` |
+| `ring_seconds`, `pause_seconds`, `rings` | numbers |
+| `snooze` | `true` or `false` |
+| `snooze_minutes`, `snoozes` | numbers |
+
+### Ring commands
+
+`ring` rings for this many `seconds`, but never for more than 30. `stop` stops the bell and ends an
+active alarm. While the slide switch is off, the clock accepts `ring` but stays silent.
+
+### Status
+
+| Field | Value |
+|---|---|
+| `time` | local time, such as `"2026-12-28T06:30:00"`, or `null` while it is unknown |
+| `next_alarm` | `null`, or an object with `time` and `name` |
+| `active_alarm` | name of the active alarm, or `null` |
+| `snooze_until` | local time, or `null` |
+| `ringing` | whether the bell rings |
+| `switch` | whether the slide switch is on |
+| `wifi` | whether the clock has a connection |
+| `address` | IP address, empty without a connection |
+| `signal` | strength of the Wi-Fi signal in dBm |
+| `mqtt` | `off`, `connecting` or `connected` |
+| `version` | version of the firmware |
+| `last_update` | result of the last update, a text for the user, empty if there was none |
+| `uptime` | seconds since the last restart |
+| `restart_reason` | reason for that restart, a text for the user |

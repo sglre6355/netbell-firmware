@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "bell_motor.h"
+#include "ble_setup.h"
 #include "core_task.h"
 #include "device.h"
 #include "display.h"
@@ -49,10 +50,12 @@ extern "C" void app_main() {
     static Wifi wifi([](const WifiStatus &status) {
         core.post([status](Core &core) { core.report(status); });
     });
+    static BleSetup ble_setup(core, wifi);
     static LanPage lan_page(core);
-    static MatterNode matter(storage);  // starts Wi-Fi and Bluetooth
+    static MatterNode matter(storage, ble_setup.services());  // starts Wi-Fi and Bluetooth
     static MqttRemote mqtt(core);
     core.add_listener([](const View &view) {
+        ble_setup.update(view);
         lan_page.update(view);
         mqtt.update(view);
     });

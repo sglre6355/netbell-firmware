@@ -58,7 +58,17 @@ target_compile_definitions(driver_tests PRIVATE DOCS_DIR="${CMAKE_CURRENT_SOURCE
 target_link_libraries(driver_tests PRIVATE core test_main)
 target_compile_options(driver_tests PRIVATE ${warnings})
 
+add_executable(ble_setup_tests
+    ../components/ble_setup/src/improv.cpp
+    ../components/ble_setup/src/message.cpp
+    ble_setup/improv_test.cpp
+    ble_setup/message_test.cpp)
+target_include_directories(ble_setup_tests PRIVATE ../components/ble_setup/src)
+target_link_libraries(ble_setup_tests PRIVATE test_main)
+target_compile_options(ble_setup_tests PRIVATE ${warnings})
+
 enable_testing()
 add_test(NAME api COMMAND api_tests)
+add_test(NAME ble_setup COMMAND ble_setup_tests)
 add_test(NAME core COMMAND core_tests)
 add_test(NAME drivers COMMAND driver_tests)

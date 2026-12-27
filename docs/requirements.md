@@ -78,8 +78,8 @@ presses count, and the display shows what will happen while the button is held:
 | Identifier | up to 20 lowercase letters, digits and hyphens | the last four hex digits of the MAC address |
 | Time zone | POSIX format | `JST-9` |
 | Clock face | an ID from [clock-faces.md](clock-faces.md) | `analog` |
-| Volume | 0 to 100 % | tune on the hardware |
-| Bell strength | 0 to 100 %, where 0 % still rings the bell | tune on the hardware |
+| Volume | 0 to 100 % | 50 %, still to be tuned on the hardware |
+| Bell strength | 0 to 100 %, where 0 % still rings the bell | 20 %, still to be tuned on the hardware |
 | MQTT broker | address, port, user name and password | none, MQTT stays off |
 | Update address | HTTPS address of the firmware image | none, no automatic updates |
 | LAN page password | text | random, made at the first start |

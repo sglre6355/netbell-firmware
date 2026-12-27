@@ -16,7 +16,8 @@ Both also show the next alarm, the end of a snooze, and when the slide switch is
   Wi-Fi, the settings or the hardware.
 - **The firmware draws everything else** on a layer above the face: warnings, the name of an active
   alarm, setup mode and update progress. It also shows `--:--` instead of the face while the time is
-  unknown. Every face therefore gets these for free and always has a valid time.
+  unknown. Every face therefore gets these for free and always has a valid time. The texts of this
+  layer appear 90 to 185 pixels from the top, so keep the texts of a face out of that area.
 
 ## Interface
 

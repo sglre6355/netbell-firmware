@@ -37,5 +37,12 @@ add_executable(core_tests
 target_link_libraries(core_tests PRIVATE simulation core test_main)
 target_compile_options(core_tests PRIVATE ${warnings})
 
+add_executable(driver_tests lcd/init_sequence_test.cpp)
+target_include_directories(driver_tests PRIVATE ../components/lcd/src)
+target_compile_definitions(driver_tests PRIVATE DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../docs")
+target_link_libraries(driver_tests PRIVATE test_main)
+target_compile_options(driver_tests PRIVATE ${warnings})
+
 enable_testing()
 add_test(NAME core COMMAND core_tests)
+add_test(NAME drivers COMMAND driver_tests)

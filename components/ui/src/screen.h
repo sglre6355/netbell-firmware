@@ -1,0 +1,38 @@
+#pragma once
+
+#include <memory>
+#include <optional>
+
+#include "core/core.h"
+#include "faces/clock_face.h"
+#include "faces/text_rows.h"
+#include "setup_panel.h"
+
+namespace netbell {
+
+// The whole picture: the selected face, and above it everything that faces do not know of. It uses
+// nothing but LVGL, so it also runs on a PC.
+class Screen {
+public:
+    explicit Screen(lv_obj_t *parent);
+
+    void update(const View &view);
+
+private:
+    void update_face(const View &view);
+    void update_notices(const View &view);
+    void update_hint(const View &view);
+
+    // From the back to the front
+    lv_obj_t *face_parent_;
+    lv_obj_t *no_time_;
+    lv_obj_t *setup_parent_;
+    TextRows notices_;
+    lv_obj_t *hint_;
+
+    const FaceEntry *shown_face_ = nullptr;
+    std::unique_ptr<ClockFace> face_;
+    std::optional<SetupPanel> setup_panel_;  // only in setup mode
+};
+
+}  // namespace netbell

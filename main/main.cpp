@@ -16,6 +16,7 @@
 #include "lan_page.h"
 #include "lcd.h"
 #include "matter_node.h"
+#include "mqtt_remote.h"
 #include "nvs_storage.h"
 #include "system_clock.h"
 #include "wifi.h"
@@ -50,7 +51,11 @@ extern "C" void app_main() {
     });
     static LanPage lan_page(core);
     static MatterNode matter(storage);  // starts Wi-Fi and Bluetooth
-    core.add_listener([](const View &view) { lan_page.update(view); });
+    static MqttRemote mqtt(core);
+    core.add_listener([](const View &view) {
+        lan_page.update(view);
+        mqtt.update(view);
+    });
     if (!wifi.has_network()) {
         core.post([](Core &core) { core.start_setup_mode(); });
     }

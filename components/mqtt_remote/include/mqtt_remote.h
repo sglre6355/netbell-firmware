@@ -67,6 +67,7 @@ private:
     esp_mqtt_client *client_ = nullptr;
     std::optional<Broker> broker_;
     std::string ring_topic_;
+    std::string sound_topic_;
     std::string state_topic_;
     State published_ = {};
 };

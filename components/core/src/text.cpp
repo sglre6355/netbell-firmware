@@ -1,4 +1,4 @@
-#include "text.h"
+#include "core/text.h"
 
 #include <algorithm>
 #include <charconv>
@@ -45,6 +45,25 @@ std::optional<std::int64_t> parse_integer(std::string_view text) {
     const auto result = std::from_chars(text.data(), end, value);
     if (result.ec != std::errc() || result.ptr != end) return std::nullopt;
     return value;
+}
+
+bool is_nested_deeper_than(int depth, std::string_view json) {
+    int brackets = 0;
+    bool in_text = false;
+    for (std::size_t i = 0; i < json.size(); ++i) {
+        const char c = json[i];
+        if (in_text) {
+            if (c == '\\') ++i;
+            if (c == '"') in_text = false;
+        } else if (c == '"') {
+            in_text = true;
+        } else if (c == '{' || c == '[') {
+            if (++brackets > depth) return true;
+        } else if (c == '}' || c == ']') {
+            --brackets;
+        }
+    }
+    return false;
 }
 
 Record::Record(std::string_view text) {

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <expected>
-#include <vector>
 
 #include "core/core.h"
 #include "core/ports.h"
@@ -21,7 +20,6 @@ private:
     const char *find_mistake(const Settings &settings) const;  // the name of the field, or nullptr
 
     Storage &storage_;
-    const std::vector<Face> &faces_;
     Settings settings_;
 };
 

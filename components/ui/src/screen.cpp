@@ -1,6 +1,6 @@
 #include "screen.h"
 
-#include <algorithm>
+#include <utility>
 
 #include "fonts/fonts.h"
 
@@ -14,17 +14,11 @@ lv_obj_t *make_layer(lv_obj_t *parent) {
     return layer;
 }
 
-const FaceEntry &find_face(const std::string &id) {
-    const auto entry = std::ranges::find(faces(), id, &FaceEntry::id);
-    return entry == faces().end() ? faces().front() : *entry;
-}
-
 FaceData face_data(const View &view) {
     FaceData data = {};
     data.now = *view.now;
     if (view.next_alarm) data.next_alarm = {view.next_alarm->when, view.next_alarm->name};
     data.snooze_until = view.snooze_until;
-    data.ringing = view.ringing;
     data.switch_on = view.switch_on;
     return data;
 }
@@ -41,8 +35,9 @@ const char *hint_text(Hint hint) {
 
 }  // namespace
 
-Screen::Screen(lv_obj_t *parent)
-    : face_parent_(make_layer(parent)),
+Screen::Screen(lv_obj_t *parent, GetFace get_face)
+    : get_face_(std::move(get_face)),
+      face_parent_(make_layer(parent)),
       no_time_(lv_label_create(parent)),
       setup_parent_(make_layer(parent)),
       notices_(parent, 3, 272),
@@ -82,15 +77,11 @@ void Screen::update(const View &view) {
 void Screen::update_face(const View &view) {
     lv_obj_set_hidden(no_time_, view.now.has_value());
 
-    const FaceEntry *entry = view.now ? &find_face(view.settings.face) : nullptr;
-    if (entry != shown_face_) {
-        lv_obj_clean(face_parent_);
-        face_.reset();
-        shown_face_ = entry;
-        if (entry) {
-            face_ = entry->make();
-            face_->create(face_parent_);
-        }
+    const int face = view.now ? view.files.face_version : 0;
+    if (face != shown_face_) {
+        face_.reset();  // before the new one is loaded, because both may be large
+        shown_face_ = face;
+        if (face != 0) face_.emplace(face_parent_, get_face_());
     }
     if (face_) face_->update(face_data(view));
 }

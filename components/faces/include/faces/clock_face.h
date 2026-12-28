@@ -3,12 +3,12 @@
 #include <ctime>
 #include <memory>
 #include <optional>
-#include <span>
 #include <string>
+#include <vector>
 
+#include "files/face_file.h"
 #include "lvgl.h"
 
-// How faces work and how to add one is described in docs/clock-faces.md.
 namespace netbell {
 
 struct NextAlarm {
@@ -20,23 +20,24 @@ struct FaceData {
     std::tm now;  // local time
     std::optional<NextAlarm> next_alarm;
     std::optional<std::tm> snooze_until;
-    bool ringing;
     bool switch_on;
 };
 
+// Draws the face that a file describes, docs/clock-faces.md.
 class ClockFace {
 public:
-    virtual ~ClockFace() = default;                 // frees timers and styles, not the widgets
-    virtual void create(lv_obj_t *parent) = 0;      // builds the widgets once
-    virtual void update(const FaceData &data) = 0;  // every second and on any change
-};
+    class Layer;
 
-struct FaceEntry {
-    const char *id;    // saved in the settings, never changes
-    const char *name;  // shown to the user
-    std::unique_ptr<ClockFace> (*make)();
-};
+    // Everything it draws is on top of the parent and lasts as long as this object.
+    ClockFace(lv_obj_t *parent, std::shared_ptr<const Face> face);
+    ~ClockFace();
 
-std::span<const FaceEntry> faces();
+    void update(const FaceData &data);  // every second and on any change
+
+private:
+    const std::shared_ptr<const Face> face_;
+    lv_obj_t *const ground_;
+    std::vector<std::unique_ptr<Layer>> layers_;
+};
 
 }  // namespace netbell

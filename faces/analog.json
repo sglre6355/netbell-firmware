@@ -1,0 +1,13 @@
+{
+  "name": "アナログ",
+  "layers": [
+    {"type": "ticks", "count": 60, "radius": 236, "length": 10, "width": 2, "color": "#9E9A8E"},
+    {"type": "ticks", "count": 12, "radius": 236, "length": 18, "width": 5, "color": "#F5F0E1"},
+    {"type": "numerals", "radius": 189, "font": 40, "color": "#F5F0E1"},
+    {"type": "hand", "shows": "hour", "length": 100, "width": 12, "color": "#F5F0E1"},
+    {"type": "hand", "shows": "minute", "length": 150, "width": 8, "color": "#F5F0E1"},
+    {"type": "hand", "shows": "second", "length": 200, "width": 3, "color": "#FF7043"},
+    {"type": "circle", "radius": 10, "color": "#FF7043"},
+    {"type": "notes", "y": 280, "width": 272}
+  ]
+}

@@ -4,16 +4,14 @@
 #include <cmath>
 #include <numbers>
 
+#include "volume.h"
+
 namespace netbell {
 namespace {
 
 constexpr Tone kSetupStarted[] = {{784, 120}, {1047, 120}, {1319, 200}};  // G5 C6 E6
 constexpr Tone kSuccess[] = {{1047, 120}, {1568, 260}};                   // C6 G6
 constexpr Tone kFailure[] = {{440, 180}, {0, 60}, {330, 360}};            // A4 E4
-
-// The amplifier's gain is fixed at 18 dB, which is a factor of 8. Its 5 V supply clips everything above
-// about 38 % of the full scale (calculated), so 100 % volume stays below that.
-constexpr float kLoudest = 0.3f * 32767;
 
 constexpr int kRampSamples = kSampleRate / 200;  // 5 ms at both ends of a tone, against clicks
 
@@ -28,9 +26,8 @@ std::span<const Tone> tones_of(Sound sound) {
 
 }  // namespace
 
-// The square makes the steps of the volume sound more even.
 ToneGenerator::ToneGenerator(Sound sound, int volume)
-    : tones_(tones_of(sound)), amplitude_(kLoudest * static_cast<float>(volume * volume) / 10'000) {}
+    : tones_(tones_of(sound)), amplitude_(loudest_sample(volume)) {}
 
 bool ToneGenerator::fill(std::span<std::int16_t> block) {
     if (tones_.empty()) return false;

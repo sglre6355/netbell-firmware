@@ -1,0 +1,8 @@
+{
+  "name": "デジタル",
+  "layers": [
+    {"type": "text", "shows": "time", "font": 120, "color": "#F5F0E1"},
+    {"type": "text", "shows": "date", "y": 312, "font": 24, "color": "#F5F0E1"},
+    {"type": "notes", "y": 334, "width": 340}
+  ]
+}

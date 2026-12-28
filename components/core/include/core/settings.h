@@ -9,7 +9,6 @@ namespace netbell {
 struct Settings {
     std::string identifier;  // the default depends on the device
     std::string time_zone = "JST-9";
-    std::string face = "analog";
     int volume = 50;         // not tuned on the hardware yet
     int bell_strength = 20;  // not tuned on the hardware yet
     std::string mqtt_host;   // empty: MQTT stays off
@@ -37,7 +36,6 @@ struct NumberSetting {
 inline constexpr TextSetting kTextSettings[] = {
     {"identifier", &Settings::identifier, 20},
     {"time_zone", &Settings::time_zone, 64},
-    {"face", &Settings::face, 32},
     {"mqtt_host", &Settings::mqtt_host, 128},
     {"mqtt_user", &Settings::mqtt_user, 128},
     {"mqtt_password", &Settings::mqtt_password, 256, true},

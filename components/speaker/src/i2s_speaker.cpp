@@ -10,9 +10,10 @@
 #include <soc/gpio_sig_map.h>
 
 #include <array>
-#include <optional>
+#include <utility>
 
 #include "tones.h"
+#include "volume.h"
 
 namespace netbell {
 namespace {
@@ -25,12 +26,7 @@ constexpr int kDmaBlocks = 3;
 constexpr TickType_t kDrainTime = pdMS_TO_TICKS((kDmaBlocks + 1) * kBlockMs) + 1;  // until the DMA is empty
 
 constexpr int kPriority = 8;  // above the display, because drawing takes longer than the DMA lasts
-constexpr int kStackSize = 3072;
-
-struct Request {
-    std::optional<Sound> sound;  // empty to be silent
-    int volume;
-};
+constexpr int kStackSize = 4096;
 
 // A released pin keeps its level, because the amplifier's input has a capacitor.
 void connect_pin() { esp_rom_gpio_connect_out_signal(kPin, I2S0O_SD_OUT_IDX, false, false); }
@@ -38,7 +34,16 @@ void release_pin() { ESP_ERROR_CHECK(gpio_output_disable(kPin)); }
 
 }  // namespace
 
-I2sSpeaker::I2sSpeaker() : request_(xQueueCreate(1, sizeof(Request))) {
+struct I2sSpeaker::Request {
+    enum class What { Silence, Sound, File } what = What::Silence;
+    Sound sound = {};
+    int volume = 0;
+    int file = 0;  // the number of the request for a file
+};
+
+I2sSpeaker::I2sSpeaker(GetFile get_file)
+    : get_file_(std::move(get_file)), request_(xQueueCreate(1, sizeof(Request))) {
+    static_assert(kSampleRate == kSoundSampleRate);
     release_pin();
 
     i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
@@ -61,13 +66,20 @@ I2sSpeaker::I2sSpeaker() : request_(xQueueCreate(1, sizeof(Request))) {
 }
 
 void I2sSpeaker::play(Sound sound, int volume) {
-    const Request request = {sound, volume};
-    xQueueOverwrite(request_, &request);
+    playing_file_ = 0;
+    send({.what = Request::What::Sound, .sound = sound, .volume = volume});
 }
 
+void I2sSpeaker::play_file(int volume) {
+    playing_file_ = ++last_file_;
+    send({.what = Request::What::File, .volume = volume, .file = last_file_});
+}
+
+void I2sSpeaker::send(const Request &request) { xQueueOverwrite(request_, &request); }
+
 void I2sSpeaker::stop() {
-    const Request silence = {};
-    xQueueOverwrite(request_, &silence);
+    playing_file_ = 0;
+    send({});
     vTaskDelay(kDrainTime);
 }
 
@@ -75,17 +87,32 @@ void I2sSpeaker::run() {
     while (true) {
         Request request;
         xQueueReceive(request_, &request, portMAX_DELAY);
-        if (!request.sound) continue;
-
-        ToneGenerator tones(*request.sound, request.volume);
-        std::array<std::int16_t, kBlockSamples> block;
-        connect_pin();
-        while (uxQueueMessagesWaiting(request_) == 0 && tones.fill(block)) {
-            i2s_channel_write(channel_, block.data(), sizeof block, nullptr, portMAX_DELAY);
+        if (request.what == Request::What::Sound) {
+            ToneGenerator tones(request.sound, request.volume);
+            play_until_next_request([&](std::span<std::int16_t> block) { return tones.fill(block); });
         }
-        vTaskDelay(kDrainTime);  // so that the pin keeps the level of silence, where the next sound starts
-        release_pin();
+        if (request.what != Request::What::File) continue;
+        if (const auto file = get_file_()) {
+            SoundDecoder decoder(file->blocks());
+            play_until_next_request([&](std::span<std::int16_t> block) {
+                if (!decoder.fill(block)) return false;
+                set_volume(block, request.volume);
+                return true;
+            });
+        }
+        int file = request.file;
+        playing_file_.compare_exchange_strong(file, 0);  // unless there is a newer request
     }
+}
+
+void I2sSpeaker::play_until_next_request(const std::function<bool(std::span<std::int16_t>)> &fill) {
+    std::array<std::int16_t, kBlockSamples> block;
+    connect_pin();
+    while (uxQueueMessagesWaiting(request_) == 0 && fill(block)) {
+        i2s_channel_write(channel_, block.data(), sizeof block, nullptr, portMAX_DELAY);
+    }
+    vTaskDelay(kDrainTime);  // so that the pin keeps the level of silence, where the next sound starts
+    release_pin();
 }
 
 }  // namespace netbell

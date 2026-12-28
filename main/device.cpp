@@ -11,8 +11,6 @@
 #include <cstdio>
 #include <string_view>
 
-#include "faces/clock_face.h"
-
 namespace netbell {
 namespace {
 
@@ -52,11 +50,20 @@ const char *restart_reason() {
 
 }  // namespace
 
+bool restarted_after_crash() {
+    switch (esp_reset_reason()) {
+        case ESP_RST_PANIC:
+        case ESP_RST_INT_WDT:
+        case ESP_RST_TASK_WDT:
+        case ESP_RST_WDT: return true;
+        default: return false;
+    }
+}
+
 Device describe_device() {
     Device device;
     device.default_identifier = last_digits_of_mac();
     device.new_lan_password = random_password();
-    for (const FaceEntry &face : faces()) device.faces.push_back({face.id, face.name});
     device.version = esp_app_get_description()->version;
     device.restart_reason = restart_reason();
     return device;

@@ -6,7 +6,7 @@ services:
 | Service | UUID | Used for |
 |---|---|---|
 | [Improv Wi-Fi](https://www.improv-wifi.com/ble/) | `00467768-6228-2272-4663-277478268000` | The Wi-Fi network |
-| netbell | `185150d3-2c53-49ed-ae23-064a5d3f1760` | Settings, alarms, ring commands and firmware |
+| netbell | `185150d3-2c53-49ed-ae23-064a5d3f1760` | Settings, alarms, commands, face, sound and firmware |
 
 ## Connection
 
@@ -48,6 +48,7 @@ The netbell service has these characteristics:
 | Request | `185150d3-2c53-49ed-ae23-064a5d3f1761` | write with response |
 | Response | `185150d3-2c53-49ed-ae23-064a5d3f1762` | notify |
 | Firmware | `185150d3-2c53-49ed-ae23-064a5d3f1763` | write with response |
+| Face and sound | `185150d3-2c53-49ed-ae23-064a5d3f1764` | write with response |
 
 Turn on the notifications of the response characteristic first. Then write a request, which is a
 JSON object. The clock sends one response to each request, also a JSON object, in the order of the
@@ -73,13 +74,16 @@ The field `op` names what to do:
 | `op` | More fields of the request | Fields of the response |
 |---|---|---|
 | `get_status` | | `status` |
-| `get_settings` | | `settings`, `faces` |
+| `get_settings` | | `settings` |
 | `set_settings` | `settings` | |
 | `get_alarms` | | `alarms` |
 | `put_alarm` | `alarm` | `id` |
 | `delete_alarm` | `id` | |
 | `ring` | `seconds` | |
 | `stop` | | |
+| `play_sound` | | |
+| `stop_sound` | | |
+| `reset_face` | | |
 
 Every response also has the field `ok`. If it is `false`, nothing has changed, and `error` tells
 why:
@@ -91,6 +95,7 @@ why:
 | `op` | There is no such operation |
 | `id` | There is no alarm with this ID |
 | `full` | There are 50 alarms already |
+| `sound` | There is no sound to play |
 | `storage` | The clock could not store the change. If the request has several settings, some of them may have changed all the same |
 
 ```json
@@ -112,7 +117,6 @@ Ignore fields that you do not know, because later versions may add some. The
 |---|---|
 | `identifier` | 1 to 20 lowercase letters, digits and hyphens |
 | `time_zone` | text in POSIX format, up to 64 characters |
-| `face` | an ID from `faces` |
 | `volume`, `bell_strength` | 0 to 100 |
 | `mqtt_host` | host name or IPv4 address, up to 128 characters, empty to turn MQTT off |
 | `mqtt_port` | 1 to 65535, 8883 by default |
@@ -120,8 +124,6 @@ Ignore fields that you do not know, because later versions may add some. The
 | `mqtt_password` | up to 256 characters, cannot be read |
 | `update_url` | an address that starts with `https://`, up to 256 characters, or empty |
 | `lan_password` | 1 to 64 characters, cannot be read |
-
-`faces` lists the clock faces to choose from, each with its `id` and its `name`.
 
 ### Alarms
 
@@ -148,6 +150,10 @@ that alarm, and every field that is left out keeps its value. Limits and default
 `ring` rings for this many `seconds`, but never for more than 30. `stop` stops the bell and ends an
 active alarm. While the slide switch is off, the clock accepts `ring` but stays silent.
 
+`play_sound` plays the uploaded sound once, and `stop_sound` stops it. The clock also accepts
+`play_sound` while the bell rings or the slide switch is off, but stays silent. `reset_face` brings
+back the default face.
+
 ### Status
 
 | Field | Value |
@@ -162,10 +168,33 @@ active alarm. While the slide switch is off, the clock accepts `ring` but stays 
 | `address` | IP address, empty without a connection |
 | `signal` | strength of the Wi-Fi signal in dBm |
 | `mqtt` | `off`, `connecting` or `connected` |
+| `face` | name of the clock face |
+| `sound` | whether there is an uploaded sound |
 | `version` | version of the firmware |
 | `last_update` | result of the last update, a text for the user, empty if there was none |
 | `uptime` | seconds since the last restart |
 | `restart_reason` | reason for that restart, a text for the user |
+
+## Face and sound
+
+The files are described in [clock-faces.md](clock-faces.md). They go to the characteristic for face
+and sound. The first byte of a write tells what follows:
+
+| First byte | Then |
+|---|---|
+| 0 | One byte, 1 for a face or 2 for a sound, then the size of the file in bytes, as a 32-bit number, lowest byte first. This starts an upload. |
+| 1 | The next bytes of the file, up to 511 |
+
+Wait for the response to each write before the next one. If the last write succeeds, the clock has
+checked and stored the file. It does not restart.
+
+If the clock refuses a write, it answers with the error code `0x80` and drops the file. The same
+happens to an unfinished file when the connection ends. The clock takes only one upload at a time,
+over BLE or the LAN page.
+
+The LAN page sends the same files as the body of `POST /face` and `POST /sound`. The response is a
+JSON object with `ok`, and with `error` if it is `false`: `file` for a file that is not valid or too
+large, `busy` during another upload, or `storage`.
 
 ## Firmware
 

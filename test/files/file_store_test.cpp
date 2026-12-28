@@ -1,0 +1,276 @@
+#include "files/file_store.h"
+
+#include <algorithm>
+
+#include "../core/simulation.h"
+#include "face_builder.h"
+#include "sound_builder.h"
+
+namespace netbell {
+namespace {
+
+// Like the real one: erased bits are 1, and writing can only turn them into 0.
+struct FakeFlash : Flash {
+    bool read(std::size_t offset, std::span<std::uint8_t> buffer) const override {
+        REQUIRE(offset + buffer.size() <= bytes.size());
+        std::copy_n(bytes.begin() + static_cast<long>(offset), buffer.size(), buffer.begin());
+        return true;
+    }
+    bool erase(std::size_t offset, std::size_t size) override {
+        REQUIRE(offset % kSectorSize == 0);
+        REQUIRE(size % kSectorSize == 0);
+        REQUIRE(offset + size <= bytes.size());
+        for (std::size_t at = offset; at < offset + size; at += kSectorSize) {
+            if (!step()) return false;
+            std::fill_n(bytes.begin() + static_cast<long>(at), kSectorSize, 0xFF);
+        }
+        return true;
+    }
+    bool write(std::size_t offset, std::span<const std::uint8_t> content) override {
+        REQUIRE(offset + content.size() <= bytes.size());
+        if (!step()) return false;
+        for (const std::uint8_t byte : content) {
+            REQUIRE(bytes[offset] == 0xFF);
+            bytes[offset++] &= byte;
+        }
+        return true;
+    }
+    bool step() {
+        ++steps;
+        if (steps_left > 0) --steps_left;
+        return steps_left != 0;
+    }
+    std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(1728 * 1024, 0xFF);
+    int steps = 0;
+    int steps_left = -1;  // the last one no longer works, and nothing after it. Or never.
+};
+
+const std::string kDefault = R"({"name":"default","layers":[]})";
+
+struct StoreFixture {
+    StoreFixture() { start(); }
+    void start(bool after_crash = false) {
+        flash.steps_left = -1;
+        store = std::make_unique<FileStore>(flash, storage, kDefault);
+        store->start(after_crash);
+        store->set_listener([this](const FileStatus &now) { status = now; });
+    }
+    // The result of the last piece
+    std::string upload(FileKind kind, const std::string &file, std::size_t piece_size = 511) {
+        auto upload = store->start_upload(kind, file.size());
+        if (!upload) return upload.error();
+        for (std::size_t at = 0; at < file.size(); at += piece_size) {
+            const auto result = (*upload)->add(std::string_view(file).substr(at, piece_size));
+            if (!result) return result.error();
+            CHECK(*result == (at + piece_size >= file.size()));
+        }
+        return "ok";
+    }
+    FakeFlash flash;
+    FakeStorage storage;
+    std::unique_ptr<FileStore> store;
+    FileStatus status;
+};
+
+std::string face_file(const std::string &name, std::size_t image_size = 100'000) {
+    return FaceBuilder{R"({"type":"image","image":0})", {jpeg(480, 480) + std::string(image_size, 'x')}, name}.build();
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "an empty flash gets the default face") {
+    CHECK(status.face == "default");
+    CHECK(!status.has_sound);
+    CHECK(store->face()->description.name == "default");
+    CHECK(!store->sound());
+    const int steps = flash.steps;
+    start();
+    CHECK(flash.steps == steps);
+    CHECK(status.face == "default");
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "a new face is used at once and after a restart") {
+    const std::string file = face_file("sea");
+    const int version = status.face_version;
+    const auto old_face = store->face();
+    CHECK(upload(FileKind::Face, file) == "ok");
+    CHECK(status.face == "sea");
+    CHECK(status.face_version != version);
+    CHECK(to_text(store->face()->file) == file);
+    CHECK(old_face->description.name == "default");
+    start();
+    CHECK(status.face == "sea");
+    CHECK(to_text(store->face()->file) == file);
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "files of any size arrive in pieces of any size") {
+    for (const std::size_t size :
+         {std::size_t{0}, 4096 - face_file("a", 0).size(), std::size_t{4096}, std::size_t{9000}}) {
+        for (const std::size_t piece : {1, 511, 4096, 5000, 100'000}) {
+            CAPTURE(size);
+            CAPTURE(piece);
+            const std::string file = face_file("a", size);
+            CHECK(upload(FileKind::Face, file, piece) == "ok");
+            CHECK(to_text(store->face()->file) == file);
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "the largest files fit, larger ones are refused") {
+    const std::size_t overhead = face_file("a", 0).size() + 5;  // the size has more digits
+    std::string file = face_file("a", 1280 * 1024 - overhead);
+    CHECK(file.size() == 1280 * 1024);
+    CHECK(upload(FileKind::Face, file, 4096) == "ok");
+    const std::string sound = sound_file(448 * 1024 - sound_file(0).size());
+    CHECK(upload(FileKind::Sound, sound, 4096) == "ok");
+    CHECK(to_text(store->sound()->file) == sound);
+    CHECK(to_text(store->face()->file) == file);
+    CHECK(upload(FileKind::Face, std::string(1280 * 1024 + 1, 'x')) == "file");
+    CHECK(upload(FileKind::Sound, std::string(448 * 1024 + 1, 'x')) == "file");
+    CHECK(upload(FileKind::Sound, "") == "file");
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "a file that is not valid leaves the old face") {
+    const std::string good = face_file("good");
+    REQUIRE(upload(FileKind::Face, good) == "ok");
+    std::string bad = face_file("bad", 200'000);
+    bad[150'000] ^= 1;
+    const FileStatus before = status;
+    CHECK(upload(FileKind::Face, bad) == "file");
+    CHECK(status == before);
+    CHECK(to_text(store->face()->file) == good);
+    start();
+    CHECK(to_text(store->face()->file) == good);
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "a file of the wrong kind does not even touch the flash") {
+    REQUIRE(upload(FileKind::Sound, sound_file()) == "ok");
+    const int steps = flash.steps;
+    CHECK(upload(FileKind::Sound, face_file("a")) == "file");
+    CHECK(upload(FileKind::Face, sound_file(9000)) == "file");
+    CHECK(flash.steps == steps);
+    CHECK(status.has_sound);
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "an upload that breaks off leaves the old face") {
+    const std::string good = face_file("good", 50'000);
+    REQUIRE(upload(FileKind::Face, good) == "ok");
+    const std::string next = face_file("next");
+    {
+        auto upload = *store->start_upload(FileKind::Face, next.size());
+        REQUIRE(upload->add(next.substr(0, 70'000)));
+        CHECK(store->face()->description.name == "good");
+    }
+    CHECK(status.face == "good");
+    start();
+    CHECK(to_text(store->face()->file) == good);
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "nothing can follow a refusal, and no upload may be longer than announced") {
+    auto upload = *store->start_upload(FileKind::Face, 20);
+    CHECK(upload->add(std::string(21, 'x')).error() == std::string("file"));
+    CHECK(upload->add("x").error() == std::string("file"));
+    upload.reset();
+    const std::string file = face_file("a");
+    upload = *store->start_upload(FileKind::Face, file.size());
+    REQUIRE(upload->add(file.substr(0, 90'000)));
+    CHECK(upload->add(std::string(file.size() - 90'000 + 1, 'x')).error() == std::string("file"));
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "there is one upload at a time") {
+    auto first = store->start_upload(FileKind::Face, 100);
+    REQUIRE(first);
+    CHECK(store->start_upload(FileKind::Sound, 100).error() == std::string("busy"));
+    CHECK(!store->claim_reset());
+    first->reset();
+    CHECK(store->start_upload(FileKind::Sound, 100));
+    CHECK(store->claim_reset());
+    store->reset_face();
+    CHECK(store->claim_reset());
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "a power cut at any moment of an upload leaves a valid face") {
+    const std::string next = face_file("next", 20'000);
+    int defaults = 0, goods = 0;
+    for (int steps = 1; steps < 60; ++steps) {
+        CAPTURE(steps);
+        start();
+        REQUIRE(upload(FileKind::Face, face_file("good", 30'000)) == "ok");
+        flash.steps_left = steps;
+        const std::string result = upload(FileKind::Face, next);
+        flash.steps_left = -1;
+        start();
+        CHECK((status.face == "good" || status.face == "default" || status.face == "next"));
+        CHECK((result != "ok" || status.face == "next"));
+        CHECK(store->face()->description.name == status.face);
+        defaults += status.face == "default";
+        goods += status.face == "good";
+    }
+    CHECK(defaults > 0);
+    CHECK(goods >= 1);
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "a sound can be replaced, and is gone after an upload that breaks off") {
+    const std::string first = sound_file(20'000), second = sound_file(5000);
+    REQUIRE(upload(FileKind::Sound, first) == "ok");
+    CHECK(status.has_sound);
+    CHECK(store->sound()->data.size == 20'000);
+    REQUIRE(upload(FileKind::Sound, second) == "ok");
+    CHECK(to_text(store->sound()->file) == second);
+    {
+        auto upload = *store->start_upload(FileKind::Sound, first.size());
+        REQUIRE(upload->add(first.substr(0, 10'000)));
+        CHECK(!status.has_sound);
+        CHECK(!store->sound());
+    }
+    CHECK(!status.has_sound);
+    start();
+    CHECK(!status.has_sound);
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "the default face can be brought back") {
+    REQUIRE(upload(FileKind::Face, face_file("a")) == "ok");
+    REQUIRE(store->claim_reset());
+    store->reset_face();
+    CHECK(status.face == "default");
+    CHECK(store->face()->description.name == "default");
+    start();
+    CHECK(status.face == "default");
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "a factory reset removes both files") {
+    REQUIRE(upload(FileKind::Face, face_file("a")) == "ok");
+    REQUIRE(upload(FileKind::Sound, sound_file()) == "ok");
+    FileStore::erase(flash);
+    start();
+    CHECK(status.face == "default");
+    CHECK(!status.has_sound);
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "two crashes in a row, each soon after the start, bring back the default face") {
+    REQUIRE(upload(FileKind::Face, face_file("a")) == "ok");
+    start(true);
+    CHECK(status.face == "a");
+    start(true);
+    CHECK(status.face == "default");
+    REQUIRE(upload(FileKind::Face, face_file("a")) == "ok");
+    start(true);
+    CHECK(status.face == "a");
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "crashes that are not in a row or come late do not count") {
+    REQUIRE(upload(FileKind::Face, face_file("a")) == "ok");
+    for (int i = 0; i < 3; ++i) {
+        start(true);
+        start(false);
+    }
+    for (int i = 0; i < 3; ++i) {
+        store->has_run_long();
+        start(true);
+        CHECK(status.face == "a");
+        store->has_run_long();
+        start(true);
+    }
+    CHECK(status.face == "a");
+}
+
+}  // namespace
+}  // namespace netbell

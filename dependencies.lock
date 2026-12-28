@@ -82,6 +82,25 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 1.6.1~1
+  espressif/esp_new_jpeg:
+    component_hash: e1e7e6991193c41ed6c9fc386702aa7821433319e7aa9c3147cd3236310cd69c
+    dependencies: []
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    targets:
+    - esp32
+    - esp32s2
+    - esp32s3
+    - esp32s31
+    - esp32p4
+    - esp32c2
+    - esp32c3
+    - esp32c5
+    - esp32c6
+    - esp32c61
+    - esp32h4
+    version: 1.0.2
   espressif/esp_secure_cert_mgr:
     component_hash: fbd4c1b2bd6e6ad0aff2c098912c1939659cc0602cb580cdf250da9171ddb6d5
     dependencies:
@@ -150,10 +169,11 @@ dependencies:
 direct_dependencies:
 - espressif/cjson
 - espressif/esp_matter
+- espressif/esp_new_jpeg
 - espressif/mdns
 - espressif/mqtt
 - idf
 - lvgl/lvgl
-manifest_hash: 4eb29eaa0728eb28527647fada9551e9723a09eb6270d3edefc5f4fb2335e6e8
+manifest_hash: 56f830426aff46e21a8fc579d336d22f98fad3ba1a7ec44e1df22e41d3bfe183
 target: esp32s3
 version: 3.0.0

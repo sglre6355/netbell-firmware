@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -14,7 +15,9 @@ namespace netbell {
 // nothing but LVGL, so it also runs on a PC.
 class Screen {
 public:
-    explicit Screen(lv_obj_t *parent);
+    using GetFace = std::function<std::shared_ptr<const Face>()>;
+
+    Screen(lv_obj_t *parent, GetFace get_face);
 
     void update(const View &view);
 
@@ -23,6 +26,8 @@ private:
     void update_notices(const View &view);
     void update_hint(const View &view);
 
+    const GetFace get_face_;
+
     // From the back to the front
     lv_obj_t *face_parent_;
     lv_obj_t *no_time_;
@@ -30,8 +35,8 @@ private:
     TextRows notices_;
     lv_obj_t *hint_;
 
-    const FaceEntry *shown_face_ = nullptr;
-    std::unique_ptr<ClockFace> face_;
+    int shown_face_ = 0;  // its version, or 0 for none
+    std::optional<ClockFace> face_;
     std::optional<SetupPanel> setup_panel_;  // only in setup mode
 };
 

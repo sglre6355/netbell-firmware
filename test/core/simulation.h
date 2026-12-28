@@ -55,11 +55,29 @@ struct FakeSpeaker : Speaker {
         sounds.push_back(sound);
         volume = with_volume;
         playing = true;
+        file_plays = false;
     }
-    void stop() override { playing = false; }
+    void play_file(int with_volume) override {
+        ++files_played;
+        volume = with_volume;
+        file_plays = true;
+    }
+    bool playing_file() const override { return file_plays; }
+    void stop() override { playing = file_plays = false; }
     std::vector<Sound> sounds;
     int volume = -1;
     bool playing = false;
+    int files_played = 0;
+    bool file_plays = false;
+};
+
+struct FakeFiles : Files {
+    bool reset_face() override {
+        if (!busy) ++resets;
+        return !busy;
+    }
+    bool busy = false;
+    int resets = 0;
 };
 
 struct FakeStorage : Storage {
@@ -120,7 +138,7 @@ public:
     FakeSpeaker speaker;
     FakeStorage storage;
     FakeSystem system;
-    std::vector<Face> faces = {{"analog", "Analog"}, {"digital", "Digital"}};
+    FakeFiles files;
     bool button_down = false;
     bool switch_on = true;
     std::unique_ptr<Core> core;

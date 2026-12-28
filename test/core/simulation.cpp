@@ -49,8 +49,8 @@ Simulation::Simulation(const std::string &time) {
 }
 
 void Simulation::start() {
-    core = std::make_unique<Core>(Core::Ports{clock, motor, speaker, storage, system},
-                                  Device{"1a2b", "random", faces, "1.0", "power on"});
+    core = std::make_unique<Core>(Core::Ports{clock, motor, speaker, storage, files, system},
+                                  Device{"1a2b", "random", "1.0", "power on"});
     tick();
 }
 

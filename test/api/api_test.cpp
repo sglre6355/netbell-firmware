@@ -93,10 +93,9 @@ TEST_CASE_FIXTURE(Client, "settings can be read and changed, but passwords canno
     CHECK(core->settings().lan_password == "secret 2");
 
     const std::string settings = ask(R"({"op":"get_settings"})");
-    CHECK(settings == R"({"settings":{"identifier":"bed-1","time_zone":"JST-9","face":"analog",)"
+    CHECK(settings == R"({"settings":{"identifier":"bed-1","time_zone":"JST-9",)"
                       R"("mqtt_host":"broker.example","mqtt_user":"","update_url":"","volume":70,)"
-                      R"("bell_strength":20,"mqtt_port":1234},)"
-                      R"("faces":[{"id":"analog","name":"Analog"},{"id":"digital","name":"Digital"}],"ok":true})");
+                      R"("bell_strength":20,"mqtt_port":1234},"ok":true})");
     for (const char *request : {"get_status", "get_settings", "get_alarms"}) {
         CHECK_FALSE(ask(R"({"op":")" + std::string(request) + R"("})").contains("secret"));
     }
@@ -107,7 +106,6 @@ TEST_CASE_FIXTURE(Client, "a wrong setting is refused with its name, and nothing
     CHECK(set(R"({"volume":50,"identifier":"Bed"})") == refused("identifier"));
     CHECK(set(R"({"volume":101})") == refused("volume"));
     CHECK(set(R"({"volume":"50"})") == refused("volume"));
-    CHECK(set(R"({"face":"round"})") == refused("face"));
     CHECK(set(R"({"update_url":"http://example.org/netbell.bin"})") == refused("update_url"));
     CHECK(set(R"({"wifi":"x"})") == refused("wifi"));
     CHECK(ask(R"({"op":"set_settings"})") == refused("settings"));
@@ -124,16 +122,34 @@ TEST_CASE_FIXTURE(Client, "the bell can be rung and stopped") {
     CHECK(!motor.running);
 }
 
+TEST_CASE_FIXTURE(Client, "the uploaded sound can be played and stopped") {
+    CHECK(ask(R"({"op":"play_sound"})") == refused("sound"));
+    core->report(FileStatus{"face", 1, true});
+    CHECK(ask(R"({"op":"play_sound"})") == kDone);
+    CHECK(speaker.file_plays);
+    CHECK(ask(R"({"op":"stop_sound"})") == kDone);
+    CHECK(!speaker.file_plays);
+}
+
+TEST_CASE_FIXTURE(Client, "the default face can be brought back") {
+    CHECK(ask(R"({"op":"reset_face"})") == kDone);
+    files.busy = true;
+    CHECK(ask(R"({"op":"reset_face"})") == refused("busy"));
+    CHECK(files.resets == 1);
+}
+
 TEST_CASE_FIXTURE(Client, "the status shows what the clock is doing") {
     put(R"({"hour":7,"minute":0,"name":"起床","schedule":"weekdays","weekdays":[1]})");
     core->report(WifiStatus{true, "192.0.2.7", -61});
     core->report(MqttStatus::Connected);
+    core->report(FileStatus{"海", 1, true});
     run_until("07:00:10");
     press();
     CHECK(ask(R"({"op":"get_status"})") ==
           R"({"status":{"time":"2026-12-28T07:00:10","next_alarm":{"time":"2027-01-04T07:00:00","name":"起床"},)"
           R"("active_alarm":"起床","snooze_until":"2026-12-28T07:05:10","ringing":false,"switch":true,"wifi":true,)"
-          R"("address":"192.0.2.7","signal":-61,"mqtt":"connected","version":"1.0","last_update":"",)"
+          R"("address":"192.0.2.7","signal":-61,"mqtt":"connected","face":"海","sound":true,"version":"1.0",)"
+          R"("last_update":"",)"
           R"("uptime":3610,"restart_reason":"power on"},"ok":true})");
     cut_power();
     CHECK(ask(R"({"op":"get_status"})").contains(R"("time":null,"next_alarm":null,"active_alarm":null)"));

@@ -3,7 +3,7 @@
 #include <algorithm>
 
 #include "core/time_zone.h"
-#include "text.h"
+#include "core/text.h"
 
 namespace netbell {
 namespace {
@@ -33,9 +33,8 @@ bool is_https_address(const std::string &text) {
 }  // namespace
 
 SettingsStore::SettingsStore(Storage &storage, const Device &device)
-    : storage_(storage), faces_(device.faces) {
+    : storage_(storage) {
     settings_.identifier = device.default_identifier;
-    settings_.face = faces_.front().id;
     settings_.lan_password = device.new_lan_password;
 
     // Every stored value counts on its own, so that one that is no longer valid harms no other.
@@ -82,7 +81,6 @@ const char *SettingsStore::find_mistake(const Settings &settings) const {
     }
     if (!is_identifier(settings.identifier)) return "identifier";
     if (!TimeZone::parse(settings.time_zone)) return "time_zone";
-    if (std::ranges::find(faces_, settings.face, &Face::id) == faces_.end()) return "face";
     if (!is_host(settings.mqtt_host)) return "mqtt_host";
     if (!settings.update_url.empty() && !is_https_address(settings.update_url)) return "update_url";
     if (settings.lan_password.empty()) return "lan_password";

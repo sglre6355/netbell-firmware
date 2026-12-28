@@ -11,7 +11,7 @@
 #include "core/time_zone.h"
 #include "debounced.h"
 #include "settings_store.h"
-#include "text.h"
+#include "core/text.h"
 
 namespace netbell {
 namespace {
@@ -72,6 +72,7 @@ struct Core::State {
     MqttStatus mqtt = MqttStatus::Off;
     PairingCodes pairing;
     UpdateStatus update;
+    FileStatus files;
 
     Millis now() const { return ports.clock.uptime(); }
 
@@ -84,6 +85,7 @@ struct Core::State {
     void on_hold();
     Hint hint() const;
     void play(Sound sound);
+    void stop_sound();
 
     template <class Status>
     void report(Status &old, const Status &status) {
@@ -103,6 +105,7 @@ void Core::State::advance() {
     if (!slide_switch.state()) {
         bell.stop();
         end_alarm();
+        stop_sound();
     }
     if (new_second) {
         changed = true;
@@ -163,10 +166,13 @@ void Core::State::on_press() {
     press = {now(), Press::Use::Nothing};
     if (bell.ringing() || active) {
         bell.stop();
+        stop_sound();
         if (!active) return;
         press->use = Press::Use::EndsAlarm;
         if (active->press(now())) save_active_alarm();
         else end_alarm();
+    } else if (ports.speaker.playing_file()) {
+        stop_sound();
     } else if (reset_question_ends) {
         ports.system.factory_reset();
     } else if (setup_ends) {
@@ -198,6 +204,10 @@ Hint Core::State::hint() const {
 // speaker together could pull down the supply.
 void Core::State::play(Sound sound) {
     if (setup_ends && !bell.ringing()) ports.speaker.play(sound, settings.get().volume);
+}
+
+void Core::State::stop_sound() {
+    if (ports.speaker.playing_file()) ports.speaker.stop();
 }
 
 Core::Core(const Ports &ports, Device device) : state_(std::make_unique<State>(ports, std::move(device))) {}
@@ -244,6 +254,27 @@ void Core::stop() {
     state_->advance();
     state_->bell.stop();
     state_->end_alarm();
+}
+
+void Core::sound_command(std::string_view command) {
+    if (command == "play") static_cast<void>(play_sound());
+    if (command == "stop") stop_sound();
+}
+
+std::expected<void, Refusal> Core::play_sound() {
+    state_->advance();
+    if (!state_->files.has_sound) return std::unexpected(Refusal{"sound"});
+    if (state_->slide_switch.state() && !state_->bell.ringing()) {
+        state_->ports.speaker.play_file(state_->settings.get().volume);
+    }
+    return {};
+}
+
+void Core::stop_sound() { state_->stop_sound(); }
+
+std::expected<void, Refusal> Core::reset_face() {
+    if (!state_->ports.files.reset_face()) return std::unexpected(Refusal{"busy"});
+    return {};
 }
 
 const Settings &Core::settings() const { return state_->settings.get(); }
@@ -295,6 +326,7 @@ void Core::report(const WifiStatus &status) { state_->report(state_->wifi, statu
 void Core::report(MqttStatus status) { state_->report(state_->mqtt, status); }
 void Core::report(const PairingCodes &codes) { state_->report(state_->pairing, codes); }
 void Core::report(const UpdateStatus &status) { state_->report(state_->update, status); }
+void Core::report(const FileStatus &status) { state_->report(state_->files, status); }
 
 bool Core::may_restart(bool automatic) {
     state_->advance();
@@ -327,6 +359,7 @@ View Core::view() const {
     view.mqtt = s.mqtt;
     view.pairing = s.pairing;
     view.update = s.update;
+    view.files = s.files;
     view.settings = s.settings.get();
     return view;
 }

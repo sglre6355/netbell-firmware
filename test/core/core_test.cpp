@@ -307,7 +307,6 @@ TEST_CASE("the defaults") {
     const Settings &settings = sim.core->settings();
     CHECK(settings.identifier == "1a2b");
     CHECK(settings.time_zone == "JST-9");
-    CHECK(settings.face == "analog");
     CHECK(settings.mqtt_host == "");
     CHECK(settings.update_url == "");
     CHECK(settings.lan_password == "random");
@@ -326,7 +325,6 @@ TEST_CASE("all settings survive a restart") {
     Settings settings;
     settings.identifier = "bed-room-2";
     settings.time_zone = "CET-1CEST,M3.5.0,M10.5.0/3";
-    settings.face = "digital";
     settings.volume = 0;
     settings.bell_strength = 100;
     settings.mqtt_host = "broker.example.com";
@@ -352,7 +350,6 @@ TEST_CASE("values that do not fit are refused") {
         CAPTURE(std::string(text));
         CHECK(change(sim, &Settings::time_zone, text) == std::string("time_zone"));
     }
-    CHECK(change(sim, &Settings::face, "unknown") == std::string("face"));
     for (const char *text : {"mqtts://example.com", "example.com:8883", "a b", "x/y"}) {
         CAPTURE(std::string(text));
         CHECK(change(sim, &Settings::mqtt_host, text) == std::string("mqtt_host"));
@@ -379,14 +376,6 @@ TEST_CASE("the broker and the update address can be removed again") {
     CHECK(change(sim, &Settings::update_url, "") == std::string());
 }
 
-TEST_CASE("a face that no longer exists is replaced by the first one") {
-    Simulation sim;
-    CHECK(change(sim, &Settings::face, "digital") == std::string());
-    sim.faces = {{"new", "New"}, {"analog", "Analog"}};
-    sim.restart();
-    CHECK(sim.core->settings().face == "new");
-}
-
 TEST_CASE("a change of the time zone takes effect at once") {
     Simulation sim;
     sim.add(Simulation::on_weekdays(7, 0));
@@ -397,6 +386,106 @@ TEST_CASE("a change of the time zone takes effect at once") {
 
 TEST_SUITE_END();
 TEST_SUITE_BEGIN("view");
+
+FileStatus with_sound() { return {"face", 1, true}; }
+
+TEST_CASE("the uploaded sound plays on command, also outside setup mode") {
+    Simulation sim;
+    CHECK(sim.core->play_sound().error().reason == std::string("sound"));
+    sim.core->report(with_sound());
+    sim.run(1);
+    CHECK(sim.core->play_sound());
+    CHECK(sim.speaker.file_plays);
+    CHECK(sim.speaker.volume == 50);
+    sim.core->stop_sound();
+    CHECK(!sim.speaker.file_plays);
+}
+
+TEST_CASE("a sound command is play or stop, anything else is ignored") {
+    Simulation sim;
+    sim.core->report(with_sound());
+    sim.run(1);
+    for (const char *command : {"", "Play", "play ", "1", "10"}) sim.core->sound_command(command);
+    CHECK(sim.speaker.files_played == 0);
+    sim.core->sound_command("play");
+    CHECK(sim.speaker.file_plays);
+    sim.core->sound_command("pause");
+    CHECK(sim.speaker.file_plays);
+    sim.core->sound_command("stop");
+    CHECK(!sim.speaker.file_plays);
+}
+
+TEST_CASE("the bell and the uploaded sound never run together") {
+    Simulation sim;
+    sim.core->report(with_sound());
+    sim.run(1);
+    CHECK(sim.core->play_sound());
+    sim.core->ring(5);
+    CHECK(sim.motor.running);
+    CHECK(!sim.speaker.file_plays);
+    CHECK(sim.core->play_sound());
+    CHECK(!sim.speaker.file_plays);
+    sim.run(6);
+    CHECK(!sim.speaker.file_plays);
+    CHECK(sim.core->play_sound());
+    CHECK(sim.speaker.file_plays);
+}
+
+TEST_CASE("an alarm ends the uploaded sound") {
+    Simulation sim;
+    sim.add(Simulation::at(7, 0));
+    sim.core->report(with_sound());
+    sim.run_until("06:59:58");
+    CHECK(sim.core->play_sound());
+    sim.run(3);
+    CHECK(sim.motor.running);
+    CHECK(!sim.speaker.file_plays);
+}
+
+TEST_CASE("the slide switch keeps the uploaded sound silent") {
+    Simulation sim;
+    sim.core->report(with_sound());
+    sim.run(1);
+    CHECK(sim.core->play_sound());
+    sim.turn_switch(false);
+    CHECK(!sim.speaker.file_plays);
+    CHECK(sim.core->play_sound());
+    CHECK(!sim.speaker.file_plays);
+}
+
+TEST_CASE("a press stops the uploaded sound and does nothing else") {
+    Simulation sim;
+    sim.core->report(with_sound());
+    sim.core->start_setup_mode();
+    sim.run(1);
+    CHECK(sim.core->play_sound());
+    sim.hold(12);
+    CHECK(!sim.speaker.file_plays);
+    CHECK(sim.core->view().setup_mode);
+    sim.press();
+    CHECK(!sim.core->view().setup_mode);
+}
+
+TEST_CASE("a press between two rings stops the uploaded sound too") {
+    Simulation sim;
+    sim.add(Simulation::at(7, 0));
+    sim.core->report(with_sound());
+    sim.run_until("07:00:40");
+    REQUIRE(!sim.motor.running);
+    CHECK(sim.core->play_sound());
+    CHECK(sim.speaker.file_plays);
+    sim.press();
+    CHECK(!sim.speaker.file_plays);
+    CHECK(sim.core->view().snooze_until);
+}
+
+TEST_CASE("the default face can be brought back unless a file is being uploaded") {
+    Simulation sim;
+    CHECK(sim.core->reset_face());
+    CHECK(sim.files.resets == 1);
+    sim.files.busy = true;
+    CHECK(sim.core->reset_face().error().reason == std::string("busy"));
+}
 
 TEST_CASE("reports of the adapters appear in the view") {
     Simulation sim;

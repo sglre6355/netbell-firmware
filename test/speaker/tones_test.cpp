@@ -1,4 +1,5 @@
 #include "tones.h"
+#include "volume.h"
 
 #include <algorithm>
 #include <array>
@@ -53,6 +54,17 @@ TEST_CASE("the volume goes down to silence") {
         previous = peak;
     }
     CHECK(loudest(samples_of(Sound::Success, 0)) == 0);
+}
+
+TEST_CASE("a file at full volume is not clipped by the amplifier either") {
+    std::vector<std::int16_t> samples = {32767, -32768, 0, 100};
+    set_volume(samples, 100);
+    CHECK(samples[0] > 9'000);
+    CHECK(samples[0] < 0.38 * 32767);
+    CHECK(samples[1] > -0.38 * 32767);
+    CHECK(samples[2] == 0);
+    set_volume(samples, 0);
+    CHECK(samples == std::vector<std::int16_t>(4, 0));
 }
 
 }  // namespace

@@ -15,16 +15,10 @@
 
 namespace netbell {
 
-struct Face {
-    std::string id;
-    std::string name;
-};
-
 // What is known about the device when the firmware starts.
 struct Device {
     std::string default_identifier;
     std::string new_lan_password;  // becomes the password if there is none yet
-    std::vector<Face> faces;       // at least one
     std::string version;
     std::string restart_reason;
 };
@@ -46,6 +40,12 @@ struct UpdateStatus {
     std::optional<int> progress;  // in percent, while an update is being installed
     std::string last_result;
     bool operator==(const UpdateStatus &) const = default;
+};
+struct FileStatus {
+    std::string face;      // its name
+    int face_version = 0;  // changes with every new face
+    bool has_sound = false;
+    bool operator==(const FileStatus &) const = default;
 };
 
 // What the button is about to do.
@@ -74,6 +74,7 @@ struct View {
     MqttStatus mqtt = MqttStatus::Off;
     PairingCodes pairing;
     UpdateStatus update;
+    FileStatus files;
     Settings settings;
 };
 
@@ -86,6 +87,7 @@ public:
         Motor &motor;
         Speaker &speaker;
         Storage &storage;
+        Files &files;
         System &system;
     };
 
@@ -99,6 +101,14 @@ public:
     void ring_command(std::string_view command);
     void ring(std::int64_t seconds);
     void stop();
+
+    // The uploaded sound. A command is "play" or "stop", anything else is ignored. While the bell rings or
+    // the switch is off, nothing plays.
+    void sound_command(std::string_view command);
+    std::expected<void, Refusal> play_sound();
+    void stop_sound();
+
+    std::expected<void, Refusal> reset_face();
 
     // Settings and alarms. A change is checked as a whole before any of it is stored.
     const Settings &settings() const;
@@ -116,6 +126,7 @@ public:
     void report(MqttStatus status);
     void report(const PairingCodes &codes);
     void report(const UpdateStatus &status);
+    void report(const FileStatus &status);
 
     // Whether a firmware update may restart the clock now.
     bool may_restart(bool automatic);

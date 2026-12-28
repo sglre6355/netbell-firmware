@@ -4,7 +4,7 @@
 
 #include "core/alarm.h"
 #include "core/time_zone.h"
-#include "text.h"
+#include "core/text.h"
 
 namespace netbell {
 

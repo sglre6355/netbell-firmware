@@ -11,6 +11,7 @@
 #include "core_task.h"
 #include "device.h"
 #include "display.h"
+#include "files/device_files.h"
 #include "i2s_speaker.h"
 #include "inputs.h"
 #include "io_expander.h"
@@ -32,18 +33,21 @@ extern "C" void app_main() {
     static Lcd lcd(expander);
     static BellMotor motor(expander);
 
-    static Display display(lcd);
-    static Inputs inputs(expander);
-    static I2sSpeaker speaker;
-
-    start_storage();
+    start_storage(DeviceFiles::erase);
     static NvsStorage storage(NvsStorage::Area::User);
     static NvsStorage permanent_storage(NvsStorage::Area::Permanent);
+    static DeviceFiles files(permanent_storage, restarted_after_crash());
+
+    static Display display(lcd, [] { return files.store().face(); });
+    static Inputs inputs(expander);
+    static I2sSpeaker speaker([] { return files.store().sound(); });
+
     static FactoryReset factory_reset;
     static SystemClock clock;
-    const Core::Ports ports{clock, motor, speaker, storage, factory_reset};
+    const Core::Ports ports{clock, motor, speaker, storage, files, factory_reset};
     static CoreTask core(std::make_unique<Core>(ports, describe_device()), inputs);
     core.add_listener([](const View &view) { display.show(view); });
+    files.report_to(core);
 
     // From here on, the clock works. The rest needs a network or offers one.
     ESP_ERROR_CHECK(esp_netif_init());
@@ -53,8 +57,8 @@ extern "C" void app_main() {
         core.post([status](Core &core) { core.report(status); });
     });
     static Updater updater(core, permanent_storage);
-    static BleSetup ble_setup(core, wifi, updater);
-    static LanPage lan_page(core);
+    static BleSetup ble_setup(core, wifi, updater, files.store());
+    static LanPage lan_page(core, files.store());
     static MatterNode matter(core, storage, ble_setup.services());  // starts Wi-Fi and Bluetooth
     static MqttRemote mqtt(core);
     core.add_listener([](const View &view) {

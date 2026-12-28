@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "cJSON.h"
+#include "core/text.h"
 
 namespace netbell {
 namespace {
@@ -180,6 +181,8 @@ Answer get_status(Core &core, const cJSON *) {
     cJSON_AddNumberToObject(status, "signal", view.wifi.signal);
     add(status, "mqtt", std::string(to_text(view.mqtt)));
 
+    add(status, "face", view.files.face);
+    cJSON_AddBoolToObject(status, "sound", view.files.has_sound);
     add(status, "version", core.device().version);
     add(status, "last_update", view.update.last_result);
     cJSON_AddNumberToObject(status, "uptime", static_cast<double>(core.uptime() / 1000));
@@ -195,13 +198,6 @@ Answer get_settings(Core &core, const cJSON *) {
     }
     for (const NumberSetting &setting : kNumberSettings) {
         cJSON_AddNumberToObject(settings, setting.name, core.settings().*setting.value);
-    }
-    cJSON *faces = cJSON_AddArrayToObject(answer.get(), "faces");
-    for (const Face &face : core.device().faces) {
-        cJSON *entry = cJSON_CreateObject();
-        add(entry, "id", face.id);
-        add(entry, "name", face.name);
-        cJSON_AddItemToArray(faces, entry);
     }
     return answer;
 }
@@ -262,6 +258,21 @@ Answer stop(Core &core, const cJSON *) {
     return make_answer();
 }
 
+Answer play_sound(Core &core, const cJSON *) {
+    if (const auto result = core.play_sound(); !result) return std::unexpected(result.error().reason);
+    return make_answer();
+}
+
+Answer stop_sound(Core &core, const cJSON *) {
+    core.stop_sound();
+    return make_answer();
+}
+
+Answer reset_face(Core &core, const cJSON *) {
+    if (const auto result = core.reset_face(); !result) return std::unexpected(result.error().reason);
+    return make_answer();
+}
+
 struct Operation {
     std::string_view name;
     Answer (*run)(Core &core, const cJSON *request);
@@ -269,31 +280,12 @@ struct Operation {
 constexpr Operation kOperations[] = {
     {"get_status", get_status}, {"get_settings", get_settings}, {"set_settings", set_settings},
     {"get_alarms", get_alarms}, {"put_alarm", put_alarm},       {"delete_alarm", delete_alarm},
-    {"ring", ring},             {"stop", stop},
+    {"ring", ring},             {"stop", stop},                 {"play_sound", play_sound},
+    {"stop_sound", stop_sound}, {"reset_face", reset_face},
 };
 
-// cJSON calls itself for every bracket, so a hostile request could use up the stack.
-bool is_nested_too_deeply(std::string_view json) {
-    int depth = 0;
-    bool in_text = false;
-    for (std::size_t i = 0; i < json.size(); ++i) {
-        const char c = json[i];
-        if (in_text) {
-            if (c == '\\') ++i;
-            if (c == '"') in_text = false;
-        } else if (c == '"') {
-            in_text = true;
-        } else if (c == '{' || c == '[') {
-            if (++depth > 4) return true;
-        } else if (c == '}' || c == ']') {
-            --depth;
-        }
-    }
-    return false;
-}
-
 Answer carry_out(Core &core, std::string_view request) {
-    if (is_nested_too_deeply(request)) return std::unexpected("json");
+    if (is_nested_deeper_than(4, request)) return std::unexpected("json");
     const Json json(cJSON_ParseWithLength(request.data(), request.size()));
     if (!cJSON_IsObject(json.get())) return std::unexpected("json");
     std::string name;

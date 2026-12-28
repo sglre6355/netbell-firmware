@@ -19,8 +19,8 @@
 
 ## Display
 
-- Shows the time on a clock face. New faces must be easy to add, see
-  [clock-faces.md](clock-faces.md).
+- Shows the time on a clock face. The face can be replaced without a firmware update, see
+  [clock-faces.md](clock-faces.md). The clock holds one face at a time.
 - Shows the name of an alarm while it is active.
 - Shows in setup mode the Matter pairing code, both as a QR code and as digits, and the address and
   password of the LAN page. The address appears as a name and as an IP address, because some phones
@@ -35,7 +35,13 @@
 
 - Plays short sounds for three events: setup mode started, success, and failure. The last two tell
   the user how a step in setup mode went, such as connecting to Wi-Fi.
-- Outside setup mode the speaker is silent, so an automatic update at night makes no noise.
+- Outside setup mode these sounds stay silent, so an automatic update at night makes no noise.
+- Also plays the uploaded sound, see [clock-faces.md](clock-faces.md#sound-file), but
+  **only on command**, over MQTT, the LAN page or BLE. This works at any time, once per command and
+  with the volume from the settings. A new command starts the sound from the beginning.
+- **The bell and the speaker never run together**, because both could pull down the supply. A ring
+  ends the sound, and a command to play is ignored during a ring.
+- While the slide switch is off, the uploaded sound does not play. Switching it off stops the sound.
 
 ## Button
 
@@ -43,8 +49,9 @@ A press does the first of these that applies:
 
 1. The bell rings or an alarm is active: the bell stops. What happens to the alarm is in
    [alarms.md](alarms.md).
-2. The display asks about a reset: the clock resets.
-3. Setup mode is on: it ends.
+2. The uploaded sound plays: it stops.
+3. The display asks about a reset: the clock resets.
+4. Setup mode is on: it ends.
 
 Holding on after such a press starts neither setup mode nor a reset. In all other cases only long
 presses count, and the display shows what will happen while the button is held:
@@ -52,7 +59,7 @@ presses count, and the display shows what will happen while the button is held:
 | Hold for | Then |
 |---|---|
 | 10 seconds and let go | Setup mode starts |
-| 30 seconds | The display asks for confirmation. Another press within 10 seconds resets the clock and erases the settings, the alarms, the Wi-Fi network and the Matter pairing. |
+| 30 seconds | The display asks for confirmation. Another press within 10 seconds resets the clock and erases the settings, the alarms, the Wi-Fi network, the Matter pairing, the face and the sound. |
 
 ## Setup mode
 
@@ -77,7 +84,6 @@ presses count, and the display shows what will happen while the button is held:
 |---|---|---|
 | Identifier | up to 20 lowercase letters, digits and hyphens | the last four hex digits of the MAC address |
 | Time zone | POSIX format | `JST-9` |
-| Clock face | an ID from [clock-faces.md](clock-faces.md) | `analog` |
 | Volume | 0 to 100 % | 50 %, still to be tuned on the hardware |
 | Bell strength | 0 to 100 %, where 0 % still rings the bell | 20 %, still to be tuned on the hardware |
 | MQTT broker | address, port, user name and password | none, MQTT stays off |
@@ -88,10 +94,10 @@ presses count, and the display shows what will happen while the button is held:
 
 | Path | Used for |
 |---|---|
-| MQTT | Ring commands from anywhere (the main path) |
+| MQTT | Commands for the bell and the sound from anywhere (the main path) |
 | Matter | Ringing from Google Home, and Wi-Fi setup |
-| BLE | Setup, alarms, and firmware updates without Wi-Fi |
-| LAN page | Settings, alarms and status |
+| BLE | Setup, alarms, face and sound, and firmware updates without Wi-Fi |
+| LAN page | Settings, alarms, face and sound, and status |
 
 - Nothing else at home has to be running. Remote commands go through a cloud MQTT broker, not a home
   server or hub.
@@ -105,14 +111,15 @@ presses count, and the display shows what will happen while the button is held:
 | Topic | Direction | Payload |
 |---|---|---|
 | `netbell/<identifier>/ring` | to the clock | The ring command: `10` rings for 10 seconds, `stop` stops the bell |
+| `netbell/<identifier>/sound` | to the clock | `play` or `stop`, for the uploaded sound. Anything else is ignored. |
 | `netbell/<identifier>/state` | from the clock, retained | `{"online": true, "ringing": false, "switch": true}` |
 
 - Publish the state on every change. Use the MQTT last will, retained as well, to publish
   `{"online": false}` when the connection is lost.
-- **An old command never rings the bell.** Ignore retained messages, and use a clean session so that
-  the broker does not queue commands while the clock is offline. Connect anew after every loss of
-  Wi-Fi, and set the keep-alive to 30 seconds. Otherwise a command sent during a dropout can arrive
-  minutes later.
+- **An old command never rings the bell or plays the sound.** Ignore retained messages, and use a
+  clean session so that the broker does not queue commands while the clock is offline. Connect anew
+  after every loss of Wi-Fi, and set the keep-alive to 30 seconds. Otherwise a command sent during a
+  dropout can arrive minutes later.
 
 ### Matter
 
@@ -149,6 +156,8 @@ presses count, and the display shows what will happen while the button is held:
   IP address.
 - Asks for a password. Besides the settings, it offers a test ring and diagnostics: firmware
   version, result of the last update, uptime, last reset reason, Wi-Fi signal and MQTT state.
+- Takes finished files for the face and the sound, and can bring back the default face. It does not
+  convert images or audio, that is up to the app.
 
 ## Firmware updates
 

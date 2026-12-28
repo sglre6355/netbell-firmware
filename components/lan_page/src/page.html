@@ -58,9 +58,18 @@
   </section>
 
   <section>
+    <h2>文字盤と音声</h2>
+    <dl id="files"></dl>
+    <label>文字盤のファイル <input id="face" type="file"></label>
+    <p><button id="reset-face">最初の文字盤に戻す</button></p>
+    <label>音声のファイル <input id="sound" type="file"></label>
+    <button id="play">音声を再生</button>
+    <button id="stop-sound">再生を止める</button>
+  </section>
+
+  <section>
     <h2>設定</h2>
     <form id="settings">
-      <label>文字盤 <select name="face"></select></label>
       <label>ベルの強さ <input name="bell_strength" type="range" min="0" max="100"></label>
       <label>音量 <input name="volume" type="range" min="0" max="100"></label>
       <label>識別名(英小文字、数字、ハイフン)
@@ -130,6 +139,9 @@ const PROBLEMS = {
   id: 'このアラームは、もうありません。',
   full: 'アラームは50個までです。',
   storage: '保存できませんでした。',
+  sound: '音声がまだありません。',
+  busy: 'ほかのファイルを受信中です。少し待ってからもう一度試してください。',
+  file: 'このファイルは使えません。時計用に変換したファイルを選んでください。',
 };
 
 function problem(reason, form) {
@@ -150,8 +162,10 @@ async function post(path, body) {
   }
 }
 
-async function ask(request, form) {
-  const {code, text} = await post('/api', JSON.stringify(request));
+const ask = (request, form) => send('/api', JSON.stringify(request), form);
+
+async function send(path, body, form) {
+  const {code, text} = await post(path, body);
   if (code === 401) {
     main.hidden = true;
     $('editor').close();
@@ -232,6 +246,10 @@ async function loadStatus() {
     ['作動中のアラーム', active],
     ['ベル', status.ringing ? '鳴っています' : status.switch ? '鳴らせます' : 'スイッチがOFFです'],
   ]);
+  showRows($('files'), [
+    ['文字盤', status.face],
+    ['音声', status.sound ? 'あり' : 'なし'],
+  ]);
   showRows($('diagnostics'), [
     ['バージョン', status.version],
     ['前回の更新', status.last_update || 'なし'],
@@ -251,6 +269,34 @@ $('ring').onclick = act(async () => {
   if (!status.switch) say('スイッチがOFFなので、ベルは鳴りません。');
 });
 $('stop').onclick = act(() => ask({op: 'stop'}));
+
+// Face and sound. The clock takes only files that are ready for it, see docs/clock-faces.md of the firmware.
+
+const LARGEST = {face: 1280 * 1024, sound: 448 * 1024};
+
+for (const kind of ['face', 'sound']) {
+  $(kind).onchange = act(async () => {
+    const [file] = $(kind).files;
+    if (!file) return;
+    $(kind).disabled = true;
+    try {
+      if (file.size > LARGEST[kind]) throw new Error(`ファイルが大きすぎます(${LARGEST[kind] / 1024} KBまで)。`);
+      say('送信しています…');
+      await send(`/${kind}`, file);
+      say('新しいファイルに切り替えました。');
+    } finally {
+      $(kind).value = '';
+      $(kind).disabled = false;
+    }
+    await loadStatus();
+  });
+}
+$('reset-face').onclick = act(() => ask({op: 'reset_face'}));
+$('play').onclick = act(async () => {
+  await ask({op: 'play_sound'});
+  if (!status.switch) say('スイッチがOFFなので、音声は鳴りません。');
+});
+$('stop-sound').onclick = act(() => ask({op: 'stop_sound'}));
 
 // Alarms
 
@@ -339,8 +385,7 @@ alarmForm.onsubmit = act(async () => {
 // Settings
 
 async function loadSettings() {
-  const {settings, faces} = await ask({op: 'get_settings'});
-  settingsForm.face.replaceChildren(...faces.map((face) => new Option(face.name, face.id)));
+  const {settings} = await ask({op: 'get_settings'});
   settingsForm.reset();
   fill(settingsForm, settings);
 }

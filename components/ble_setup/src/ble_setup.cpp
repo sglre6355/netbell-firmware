@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "api.h"
+#include "files/file_store.h"
 #include "improv.h"
 #include "message.h"
 #include "updater.h"
@@ -36,10 +37,12 @@ constexpr int kRetryMs = 20;
 constexpr int kMaxRetries = 250;  // 5 seconds
 constexpr int kSpareBuffers = 8;  // the BLE stack needs some itself
 
-// The values of the firmware characteristic
-constexpr char kFirmwareStart = 0;
-constexpr char kFirmwareData = 1;
-constexpr int kFirmwareRefused = 0x80;  // the first error code that applications may use
+// The values of the characteristics for the firmware and for the files
+constexpr char kUploadStart = 0;
+constexpr char kUploadData = 1;
+constexpr int kUploadRefused = 0x80;  // the first error code that applications may use
+constexpr char kFace = 1;
+constexpr char kSound = 2;
 
 // The BLE stack stores the bytes the other way round.
 consteval ble_uuid128_t uuid(std::string_view text) {
@@ -65,6 +68,7 @@ constexpr ble_uuid128_t kService = uuid("185150d3-2c53-49ed-ae23-064a5d3f1760");
 constexpr ble_uuid128_t kRequest = uuid("185150d3-2c53-49ed-ae23-064a5d3f1761");
 constexpr ble_uuid128_t kResponse = uuid("185150d3-2c53-49ed-ae23-064a5d3f1762");
 constexpr ble_uuid128_t kFirmware = uuid("185150d3-2c53-49ed-ae23-064a5d3f1763");
+constexpr ble_uuid128_t kFile = uuid("185150d3-2c53-49ed-ae23-064a5d3f1764");
 
 ble_gatt_svc_def service(const ble_uuid128_t &uuid, const ble_gatt_chr_def *characteristics) {
     ble_gatt_svc_def service = {};
@@ -91,10 +95,11 @@ os_mbuf *encode(const ble_hs_adv_fields &fields) {
 // what clients do, and Wi-Fi about its result. Everything that takes time is a job for a task of its own.
 class BleSetup::Impl {
 public:
-    Impl(CoreTask &core, Wifi &wifi, Updater &updater)
+    Impl(CoreTask &core, Wifi &wifi, Updater &updater, FileStore &files)
         : core_(core),
           wifi_(wifi),
           updater_(updater),
+          files_(files),
           improv_({.notify = [this](Improv::Value value) { ble_gatts_chr_updated(handle_of(value)); },
                    .device_info = [this] { return device_info(); },
                    .connect = [this](const std::string &ssid,
@@ -163,17 +168,47 @@ private:
     int firmware(std::uint16_t connection, const std::string &value) {
         const std::string_view content = std::string_view(value).substr(std::min<std::size_t>(1, value.size()));
         bool accepted = false;
-        if (value.starts_with(kFirmwareData)) {
+        if (value.starts_with(kUploadData)) {
             accepted = connection == firmware_client_ && updater_.add_to_image(content);
-        } else if (value.starts_with(kFirmwareStart) && content.size() == sizeof(std::uint32_t)) {
-            std::uint32_t size;
-            std::memcpy(&size, content.data(), sizeof size);
-            accepted = updater_.start_image(size);
+        } else if (value.starts_with(kUploadStart) && content.size() == sizeof(std::uint32_t)) {
+            accepted = updater_.start_image(to_size(content));
             firmware_client_ = connection;
             request_short_intervals(connection);
         }
         if (!accepted && connection == firmware_client_) updater_.drop_image();
-        return accepted ? 0 : kFirmwareRefused;
+        return accepted ? 0 : kUploadRefused;
+    }
+
+    // The same for a face or a sound
+    int file(std::uint16_t connection, const std::string &value) {
+        const std::string_view content = std::string_view(value).substr(std::min<std::size_t>(1, value.size()));
+        bool accepted = false;
+        if (value.starts_with(kUploadData)) {
+            if (upload_ && connection == upload_client_) {
+                const auto complete = upload_->add(content);
+                accepted = complete.has_value();
+                if (!complete || *complete) upload_.reset();
+            }
+        } else if (value.starts_with(kUploadStart) && content.size() == 1 + sizeof(std::uint32_t) &&
+                   (content[0] == kFace || content[0] == kSound)) {
+            if (connection == upload_client_) upload_.reset();
+            auto upload = files_.start_upload(content[0] == kFace ? FileKind::Face : FileKind::Sound,
+                                              to_size(content.substr(1)));
+            accepted = upload.has_value();
+            if (accepted) {
+                upload_ = *std::move(upload);
+                upload_client_ = connection;
+                request_short_intervals(connection);
+            }
+        }
+        if (!accepted && connection == upload_client_) upload_.reset();
+        return accepted ? 0 : kUploadRefused;
+    }
+
+    static std::uint32_t to_size(std::string_view bytes) {
+        std::uint32_t size;
+        std::memcpy(&size, bytes.data(), sizeof size);
+        return size;
     }
 
     int hand_over(Worker::Job job) {
@@ -199,6 +234,7 @@ private:
                 break;
             case BLE_GAP_EVENT_DISCONNECT:
                 if (event.disconnect.conn.conn_handle == firmware_client_) updater_.drop_image();
+                if (event.disconnect.conn.conn_handle == upload_client_) upload_.reset();
                 worker_.post([this, connection = event.disconnect.conn.conn_handle] {
                     remove_client(connection);
                     advertise_again();
@@ -340,10 +376,13 @@ private:
     CoreTask &core_;
     Wifi &wifi_;
     Updater &updater_;
+    FileStore &files_;
     std::atomic<bool> open_ = false;
 
     // Only for the task of the BLE stack
     std::uint16_t firmware_client_ = BLE_HS_CONN_HANDLE_NONE;
+    std::uint16_t upload_client_ = BLE_HS_CONN_HANDLE_NONE;
+    std::unique_ptr<FileStore::Upload> upload_;
 
     // Only for jobs, apart from reading the values of Improv
     Improv improv_;
@@ -365,10 +404,11 @@ private:
         characteristic(kImprovCapabilities, read<&Impl::improv_capabilities>, BLE_GATT_CHR_F_READ),
         {},
     };
-    const ble_gatt_chr_def characteristics_[4] = {
+    const ble_gatt_chr_def characteristics_[5] = {
         characteristic(kRequest, write<&Impl::request>, BLE_GATT_CHR_F_WRITE),
         characteristic(kResponse, read<&Impl::no_value>, BLE_GATT_CHR_F_NOTIFY, &response_handle_),
         characteristic(kFirmware, write<&Impl::firmware>, BLE_GATT_CHR_F_WRITE),
+        characteristic(kFile, write<&Impl::file>, BLE_GATT_CHR_F_WRITE),
         {},
     };
     const std::vector<ble_gatt_svc_def> services_ = {service(kImprovService, improv_characteristics_),
@@ -377,8 +417,8 @@ private:
     Worker worker_{"ble_setup", kStackSize, kPriority};
 };
 
-BleSetup::BleSetup(CoreTask &core, Wifi &wifi, Updater &updater)
-    : impl_(std::make_unique<Impl>(core, wifi, updater)) {}
+BleSetup::BleSetup(CoreTask &core, Wifi &wifi, Updater &updater, FileStore &files)
+    : impl_(std::make_unique<Impl>(core, wifi, updater, files)) {}
 
 BleSetup::~BleSetup() = default;
 

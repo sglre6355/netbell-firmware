@@ -7,6 +7,7 @@
 #include <mqtt_client.h>
 
 #include <cstdint>
+#include <string_view>
 #include <utility>
 
 namespace netbell {
@@ -82,6 +83,7 @@ void MqttRemote::run() {
 
 void MqttRemote::connect() {
     ring_topic_ = "netbell/" + broker_->identifier + "/ring";
+    sound_topic_ = "netbell/" + broker_->identifier + "/sound";
     state_topic_ = "netbell/" + broker_->identifier + "/state";
 
     esp_mqtt_client_config_t config = {};  // with a clean session, which is the default
@@ -131,14 +133,16 @@ void MqttRemote::on_event(int id, const esp_mqtt_event_t *event) {
         case MQTT_EVENT_CONNECTED:
             // Also without a guarantee, because that could ring the bell twice for one command.
             esp_mqtt_client_subscribe_single(event->client, ring_topic_.c_str(), 0);
+            esp_mqtt_client_subscribe_single(event->client, sound_topic_.c_str(), 0);
             state_is_due_ = true;
             on_result(true);
             break;
         case MQTT_EVENT_DISCONNECTED: on_result(false); break;
         case MQTT_EVENT_DATA:
             if (event->retain || event->data_len != event->total_data_len) return;
-            core_.post([command = std::string(event->data, event->data_len)](Core &core) {
-                core.ring_command(command);
+            core_.post([is_sound = std::string_view(event->topic, event->topic_len) == sound_topic_,
+                        command = std::string(event->data, event->data_len)](Core &core) {
+                is_sound ? core.sound_command(command) : core.ring_command(command);
             });
             break;
         default: break;

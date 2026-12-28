@@ -21,6 +21,8 @@
             clang-tools
             cmake
             ninja
+            ffmpeg-headless
+            (python3.withPackages (python: [ python.pillow ]))
             rumdl
           ];
         };

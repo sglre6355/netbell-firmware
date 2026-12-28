@@ -51,6 +51,7 @@ target_compile_options(api_tests PRIVATE ${warnings})
 
 add_executable(driver_tests
     ../components/speaker/src/tones.cpp
+    ../components/speaker/src/volume.cpp
     lcd/init_sequence_test.cpp
     speaker/tones_test.cpp)
 target_include_directories(driver_tests PRIVATE ../components/lcd/src ../components/speaker/src)
@@ -72,9 +73,23 @@ target_include_directories(updater_tests PRIVATE ../components/updater/src)
 target_link_libraries(updater_tests PRIVATE simulation core test_main)
 target_compile_options(updater_tests PRIVATE ${warnings})
 
+include(../components/files/sources.cmake)
+add_executable(files_tests
+    ${files_sources}
+    files/face_file_test.cpp
+    files/file_store_test.cpp
+    files/sound_file_test.cpp)
+target_include_directories(files_tests PRIVATE ../components/files/include)
+target_compile_definitions(files_tests PRIVATE
+    DEFAULT_FACE="${CMAKE_CURRENT_SOURCE_DIR}/../faces/analog.json"
+    DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../docs")
+target_link_libraries(files_tests PRIVATE simulation core cjson test_main)
+target_compile_options(files_tests PRIVATE ${warnings})
+
 enable_testing()
 add_test(NAME api COMMAND api_tests)
 add_test(NAME ble_setup COMMAND ble_setup_tests)
 add_test(NAME core COMMAND core_tests)
 add_test(NAME drivers COMMAND driver_tests)
+add_test(NAME files COMMAND files_tests)
 add_test(NAME updater COMMAND updater_tests)

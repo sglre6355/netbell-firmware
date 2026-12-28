@@ -6,6 +6,7 @@
 #include <string>
 
 #include "core_task.h"
+#include "files/file_store.h"
 
 namespace netbell {
 
@@ -15,7 +16,7 @@ class HostName;
 class LanPage {
 public:
     // The network stack must run, but Matter must not have started yet.
-    explicit LanPage(CoreTask &core);
+    LanPage(CoreTask &core, FileStore &files);
     ~LanPage();
 
     // Has to hear of every change. Returns at once.
@@ -32,10 +33,13 @@ private:
     esp_err_t send_page(httpd_req_t *request);
     esp_err_t log_in(httpd_req_t *request);
     esp_err_t carry_out(httpd_req_t *request);
+    template <FileKind kKind>
+    esp_err_t take_file(httpd_req_t *request);
     void renew_session();
     bool has_session(httpd_req_t *request) const;
 
     CoreTask &core_;
+    FileStore &files_;
     httpd_handle_t server_;
 
     Place place_;  // the last one that update() has passed on

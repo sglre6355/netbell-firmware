@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 
 #include "core/ports.h"
 
@@ -25,8 +26,9 @@ private:
     std::uint32_t handle_;
 };
 
-// Has to come before everything that uses NVS. After factory_reset() this erases it.
-void start_storage();
+// Has to come before everything that uses NVS. After factory_reset() this erases it, and first calls the
+// function, which erases everything else.
+void start_storage(const std::function<void()> &erase_rest);
 
 // Other components write to NVS at any time, so it is erased after the restart, before they start.
 class FactoryReset : public System {

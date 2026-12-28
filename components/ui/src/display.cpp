@@ -38,7 +38,7 @@ void connect_lvgl(Lcd &lcd) {
 
 }  // namespace
 
-Display::Display(Lcd &lcd) : lcd_(lcd) {
+Display::Display(Lcd &lcd, GetFace get_face) : lcd_(lcd), get_face_(std::move(get_face)) {
     TaskHandle_t task;
     xTaskCreate([](void *self) { static_cast<Display *>(self)->run(); }, "display", kStackSize, this, kPriority,
                 &task);
@@ -60,7 +60,7 @@ std::optional<View> Display::take_view() {
 
 void Display::run() {
     connect_lvgl(lcd_);
-    Screen screen(lv_screen_active());
+    Screen screen(lv_screen_active(), get_face_);
     while (true) {
         if (const auto view = take_view()) screen.update(*view);
         const std::uint32_t wait_ms = std::clamp<std::uint32_t>(lv_timer_handler(), 10, 1000);

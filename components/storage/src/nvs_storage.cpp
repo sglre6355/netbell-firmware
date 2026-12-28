@@ -63,7 +63,7 @@ void NvsStorage::erase(const std::string &key) {
     nvs_commit(handle_);
 }
 
-void start_storage() {
+void start_storage(const std::function<void()> &erase_rest) {
     if (nvs_flash_init() != ESP_OK) {
         ESP_LOGE(TAG, "NVS is damaged, starting with an empty one");
         erase_all();
@@ -71,6 +71,7 @@ void start_storage() {
     if (!NvsStorage(NvsStorage::Area::User).load(kResetKey)) return;
 
     ESP_LOGW(TAG, "factory reset");
+    erase_rest();
     const auto permanent = load_all(NvsStorage::Area::Permanent);
     erase_all();
     NvsStorage storage(NvsStorage::Area::Permanent);

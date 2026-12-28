@@ -84,8 +84,15 @@ After that the bell is ready, and everything else can start in any order.
 - Use I2S0 in PDM TX mode with the line mode `I2S_PDM_TX_ONE_LINE_DAC`. Only I2S0 can convert PCM to
   PDM.
 - The amplifier's gain is fixed and high (18 dB), so **limit the volume in software**.
-- The amplifier cannot be muted. When there is nothing to play, keep sending silence, because
-  stopping the output causes a pop.
+- The amplifier cannot be muted, and it makes the supply's noise audible while GPIO16 is in use: a
+  whine from the display and ticks from BLE. Even silence does that, because PDM switches between
+  ground and the supply all the time. So connect GPIO16 to I2S0 only while a sound plays, and
+  otherwise leave it floating, without a pull resistor.
+- Release the pin only once the output is silent. The capacitor at the amplifier's input then holds
+  the level for a while. If the level has changed when the next sound starts, there is a pop. The
+  first sound after power-on always has one.
+- The level cannot be moved slowly to avoid the pop. The PDM converter has a high-pass filter, and
+  according to ESP-IDF's register description, the option to switch it off was removed.
 
 ## Button and slide switch
 
@@ -114,6 +121,7 @@ After that the bell is ready, and everything else can start in any order.
 - The motor stays still from power-on until the first ring, and after a forced restart during a
   ring.
 - The lowest bell strength still rings the bell, every time.
+- The speaker makes no noise while nothing plays, also during Wi-Fi and BLE traffic.
 - The clock keeps running when the motor starts during Wi-Fi traffic and audio.
 - Setup over BLE still works after the clock was paired with Matter.
 - A bad firmware image undoes itself, both over Wi-Fi and over BLE.

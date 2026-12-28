@@ -7,8 +7,8 @@ struct QueueDefinition;
 
 namespace netbell {
 
-// The amplifier and its speaker, docs/hardware.md. The output never stops: without a sound it sends
-// silence.
+// The amplifier and its speaker, see "Audio" in docs/hardware.md. The pin carries the output only while
+// a sound plays, because even a silent output passes the noise of the supply on to the amplifier.
 class I2sSpeaker : public Speaker {
 public:
     I2sSpeaker();

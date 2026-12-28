@@ -130,12 +130,12 @@ TEST_CASE("a press shorter than three readings is not one") {
     CHECK_FALSE(sim.motor.running);
 }
 
-TEST_CASE("10 seconds and letting go starts setup mode, and the display says so") {
+TEST_CASE("3 seconds and letting go starts setup mode, and the display says so") {
     Simulation sim;
     sim.button_down = true;
     sim.run(1);
     CHECK(sim.core->view().hint == Hint::HoldForSetup);
-    sim.run(8.9);
+    sim.run(1.9);
     CHECK(sim.core->view().hint == Hint::HoldForSetup);
     CHECK_FALSE(sim.core->view().setup_mode);
     SUBCASE("too early") {
@@ -155,10 +155,10 @@ TEST_CASE("10 seconds and letting go starts setup mode, and the display says so"
     CHECK(sim.system.resets == 0);
 }
 
-TEST_CASE("30 seconds ask for a reset, and another press within 10 seconds confirms it") {
+TEST_CASE("20 seconds ask for a reset, and another press within 10 seconds confirms it") {
     Simulation sim;
     sim.button_down = true;
-    sim.run(29.9);
+    sim.run(19.9);
     CHECK(sim.core->view().hint == Hint::ReleaseForSetup);
     sim.run(0.2);
     CHECK(sim.core->view().hint == Hint::ConfirmReset);

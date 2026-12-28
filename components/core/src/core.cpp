@@ -20,8 +20,8 @@ constexpr Millis kSecond = 1000;
 constexpr Millis kMinute = 60 * kSecond;
 
 constexpr Millis kHoldToEndAlarm = 3 * kSecond;
-constexpr Millis kHoldForSetup = 10 * kSecond;
-constexpr Millis kHoldForReset = 30 * kSecond;
+constexpr Millis kHoldForSetup = 3 * kSecond;
+constexpr Millis kHoldForReset = 20 * kSecond;
 constexpr Millis kTimeToConfirmReset = 10 * kSecond;
 constexpr Millis kSetupTimeout = 10 * kMinute;
 constexpr Seconds kNoRestartBeforeAlarm = 10 * 60;

@@ -58,8 +58,8 @@ presses count, and the display shows what will happen while the button is held:
 
 | Hold for | Then |
 |---|---|
-| 10 seconds and let go | Setup mode starts |
-| 30 seconds | The display asks for confirmation. Another press within 10 seconds resets the clock and erases the settings, the alarms, the Wi-Fi network, the Matter pairing, the face and the sound. |
+| 3 seconds and let go | Setup mode starts |
+| 20 seconds | The display asks for confirmation. Another press within 10 seconds resets the clock and erases the settings, the alarms, the Wi-Fi network, the Matter pairing, the face and the sound. |
 
 ## Setup mode
 

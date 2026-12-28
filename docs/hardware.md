@@ -20,7 +20,7 @@ flowchart TB
     board -->|RGB,<br/>init SPI| lcd
     board -->|GPIO2: PWM<br/>EXIO4: standby| driver
     driver --> motor
-    board -->|GPIO16: PDM| rc
+    board -->|GPIO16: PDM<br/>GPIO1: inverted| rc
     rc --> amp
     amp --> speaker
 ```
@@ -38,6 +38,7 @@ flowchart TB
 | Backlight brightness | 6 |
 | I2C: SDA, SCL | 15, 7 |
 | Audio output | 16 |
+| Audio output inverted, after LCD init | 1 |
 | Slide switch | 44 |
 | USB: D−, D+ | 19, 20 |
 | Taken by the PSRAM, do not use | 35, 36, 37 |
@@ -55,14 +56,15 @@ so on.
 
 ## Startup order
 
-GPIO2 is first the LCD's init clock and then the motor's PWM. The motor driver must stay in standby
-until the LCD init is over, or the clock pulses may tap the bell.
+GPIO1 is first the LCD's init data line and then an audio output, so start the audio after the LCD
+init. GPIO2 is first the LCD's init clock and then the motor's PWM. The motor driver must stay in
+standby until the LCD init is over, or the clock pulses may tap the bell.
 
 1. Set EXIO4 low before anything else. Write the expander's output register before its direction
    register, because outputs default to high. After power-on a pull-down holds EXIO4 low until then.
    After a crash during a ring it is still high, because a restart does not reset the expander.
 2. Reset and initialise the LCD as described in [display.md](display.md).
-3. Drive GPIO42 high and leave it high. The LCD then ignores GPIO2.
+3. Drive GPIO42 high and leave it high. The LCD then ignores GPIO1 and GPIO2.
 4. Hand GPIO2 to the PWM at 0 % duty.
 
 After that the bell is ready, and everything else can start in any order.
@@ -83,14 +85,17 @@ After that the bell is ready, and everything else can start in any order.
 
 - Use I2S0 in PDM TX mode with the line mode `I2S_PDM_TX_ONE_LINE_DAC`. Only I2S0 can convert PCM to
   PDM.
-- The amplifier's gain is fixed and high (18 dB), so **limit the volume in software**.
-- The amplifier cannot be muted, and it makes the supply's noise audible while GPIO16 is in use: a
-  whine from the display and ticks from BLE. Even silence does that, because PDM switches between
-  ground and the supply all the time. So connect GPIO16 to I2S0 only while a sound plays, and
-  otherwise leave it floating, without a pull resistor.
-- Release the pin only once the output is silent. The capacitor at the amplifier's input then holds
-  the level for a while. If the level has changed when the next sound starts, there is a pop. The
-  first sound after power-on always has one.
+- **Send the same signal to GPIO16 and, inverted, to GPIO1.** The amplifier takes the difference of
+  the two. PDM switches between ground and the supply, so each pin alone carries the supply's noise:
+  a whine from the display and ticks from BLE. Both carry the same noise, so it cancels out.
+- The amplifier's gain is fixed and high (18 dB), and a resistor divider passes about 18 % of the
+  difference to it. The volume is **limited in software**: at 5 V the amplifier clips at about the
+  full scale (calculated).
+- The amplifier cannot be muted. Connect both pins to I2S0 only while a sound plays, and otherwise
+  leave them floating, without a pull resistor.
+- Connect and release both pins together, and only while the output is silent. The capacitors at the
+  amplifier's inputs then hold the level for a while. If the level has changed when the next sound
+  starts, there may be a pop.
 - The level cannot be moved slowly to avoid the pop. The PDM converter has a high-pass filter, and
   according to ESP-IDF's register description, the option to switch it off was removed.
 
@@ -117,7 +122,7 @@ After that the bell is ready, and everything else can start in any order.
 
 ## Check before assembly
 
-- The picture stays clean while the PWM runs on GPIO2 and GPIO42 is high.
+- The picture stays clean while GPIO42 is high and the PWM runs on GPIO2 or a sound on GPIO1.
 - The motor stays still from power-on until the first ring, and after a forced restart during a
   ring.
 - The lowest bell strength still rings the bell, every time.

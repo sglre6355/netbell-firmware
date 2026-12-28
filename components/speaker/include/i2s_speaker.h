@@ -12,8 +12,8 @@ struct QueueDefinition;
 
 namespace netbell {
 
-// The amplifier and its speaker, see "Audio" in docs/hardware.md. The pin carries the output only while
-// a sound plays, because even a silent output passes the noise of the supply on to the amplifier.
+// The amplifier and its speaker, see "Audio" in docs/hardware.md. The pins carry the output only while
+// a sound plays, so that no noise of the supply reaches the amplifier in between.
 class I2sSpeaker : public Speaker {
 public:
     using GetFile = std::function<std::shared_ptr<const SoundFile>()>;

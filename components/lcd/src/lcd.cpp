@@ -68,7 +68,7 @@ esp_lcd_panel_handle_t start_rgb_output() {
     config.in_color_format = LCD_COLOR_FMT_RGB565;
     config.out_color_format = LCD_COLOR_FMT_RGB565;
     config.num_fbs = 2;
-    config.bounce_buffer_size_px = Lcd::kSize * 10;
+    config.bounce_buffer_size_px = Lcd::kSize;  // one line, or the speaker whines, see docs/display.md
     config.hsync_gpio_num = GPIO_NUM_38;
     config.vsync_gpio_num = GPIO_NUM_39;
     config.de_gpio_num = GPIO_NUM_40;

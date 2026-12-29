@@ -94,4 +94,8 @@ this are fine, but do not leave the display on for days.
 
 - Use the bounce buffers of the ESP-IDF RGB panel driver from the start. Without them the picture
   may drift during Wi-Fi traffic.
+- **Give a bounce buffer one line.** The driver copies a whole buffer from the PSRAM at once, and
+  while a sound plays, the speaker picks up these bursts. With 10 lines they come at 2.9 kHz and are
+  heard as a whine, with one line at 29 kHz, which nobody hears. The price is that an interrupt must
+  not be late by more than about 30 µs. Otherwise the picture is disturbed until the next one.
 - Keep tests of other init values short. A wrong sequence left a temporary ghost image on the panel.

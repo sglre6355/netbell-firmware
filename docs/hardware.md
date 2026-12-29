@@ -87,7 +87,9 @@ After that the bell is ready, and everything else can start in any order.
   PDM.
 - **Send the same signal to GPIO16 and, inverted, to GPIO1.** The amplifier takes the difference of
   the two. PDM switches between ground and the supply, so each pin alone carries the supply's noise:
-  a whine from the display and ticks from BLE. Both carry the same noise, so it cancels out.
+  a whine from the display and ticks from BLE. Most of it is the same on both pins and cancels out,
+  but the rest of the whine is still audible. The LCD driver has to avoid it, see
+  [display.md](display.md#tips).
 - The amplifier's gain is fixed and high (18 dB), and a resistor divider passes about 18 % of the
   difference to it. The volume is **limited in software**: at 5 V the amplifier clips at about the
   full scale (calculated).

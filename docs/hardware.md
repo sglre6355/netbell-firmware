@@ -20,7 +20,7 @@ flowchart TB
     board -->|RGB,<br/>init SPI| lcd
     board -->|GPIO2: PWM<br/>EXIO4: standby| driver
     driver --> motor
-    board -->|GPIO16: PDM<br/>GPIO1: inverted| rc
+    board -->|GPIO16: audio<br/>GPIO1: inverted| rc
     rc --> amp
     amp --> speaker
 ```
@@ -83,23 +83,34 @@ After that the bell is ready, and everything else can start in any order.
 
 ## Audio
 
-- Use I2S0 in PDM TX mode with the line mode `I2S_PDM_TX_ONE_LINE_DAC`. Only I2S0 can convert PCM to
-  PDM.
+- **Do not use the PDM converter of the ESP32-S3.** It chirps or hisses audibly even while it sends
+  silence, whatever its clock and dither settings are. A regular pulse on the same pins is silent.
+- So the firmware turns the samples into pulses itself: 5 million per second, and the sound changes
+  their width. The rounding of the widths is shaped like in a sigma-delta converter, which moves its
+  noise above the audible range. I2S0 sends the finished bits in standard mode with 40 Mbit/s.
+- Keep that noise low around 250 kHz too. The amplifier switches at this frequency, so it can turn
+  noise from there into sound. This is why each pulse gets its own width.
+- **Make each sample on its own, when it is due.** Each time the CPU works, the supply shakes a
+  little, and the speaker makes that audible. At 16,000 times per second nobody hears it, but with 8
+  samples at a time it was a clear tone of 2 kHz, even in silence.
+- A timer wakes the task for that, not the interrupt of the DMA. A DMA interrupt for every sample
+  can come too late and get lost, and then an old sample is repeated.
+- Let the DMA repeat its content when new data comes too late, and never let it send zeros. Silence
+  is a duty of 50 %, so zeros are a loud pop.
 - **Send the same signal to GPIO16 and, inverted, to GPIO1.** The amplifier takes the difference of
-  the two. PDM switches between ground and the supply, so each pin alone carries the supply's noise:
-  a whine from the display and ticks from BLE. Most of it is the same on both pins and cancels out,
-  but the rest of the whine is still audible. The LCD driver has to avoid it, see
+  the two. The pulses switch between ground and the supply, so each pin alone carries the supply's
+  noise: a whine from the display and ticks from BLE. Most of it is the same on both pins and
+  cancels out, but the rest of the whine is still audible. The LCD driver has to avoid it, see
   [display.md](display.md#tips).
 - The amplifier's gain is fixed and high (18 dB), and a resistor divider passes about 18 % of the
   difference to it. The volume is **limited in software**: at 5 V the amplifier clips at about the
   full scale (calculated).
 - The amplifier cannot be muted. Connect both pins to I2S0 only while a sound plays, and otherwise
-  leave them floating, without a pull resistor.
-- Connect and release both pins together, and only while the output is silent. The capacitors at the
-  amplifier's inputs then hold the level for a while. If the level has changed when the next sound
-  starts, there may be a pop.
-- The level cannot be moved slowly to avoid the pop. The PDM converter has a high-pass filter, and
-  according to ESP-IDF's register description, the option to switch it off was removed.
+  **drive both low**. A floating pin can pick up the signals next to it, and a high pin carries the
+  supply's noise.
+- **Never let the pins jump between low and the level of silence.** The resistors of the two pins
+  are not quite equal, so even a jump of both is a pop. Move both slowly with the same PWM before
+  and after each sound, and fade out a sound that is stopped.
 
 ## Button and slide switch
 

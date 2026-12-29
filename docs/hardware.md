@@ -111,6 +111,9 @@ After that the bell is ready, and everything else can start in any order.
 - **Never let the pins jump between low and the level of silence.** The resistors of the two pins
   are not quite equal, so even a jump of both is a pop. Move both slowly with the same PWM before
   and after each sound, and fade out a sound that is stopped.
+- During the LCD init, give GPIO16 the same bits as GPIO1, or the amplifier plays them.
+  **Change both in one register write.** Two calls of `gpio_set_level` are 0.2 µs apart, and that is
+  audible. Also keep them high only for a moment in each bit, with 10 µs between the bits.
 
 ## Button and slide switch
 

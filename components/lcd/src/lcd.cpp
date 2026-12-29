@@ -9,6 +9,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <soc/gpio_struct.h>
 
 #include <cstdint>
 
@@ -18,6 +19,7 @@ namespace netbell {
 namespace {
 
 constexpr gpio_num_t kInitData = GPIO_NUM_1;
+constexpr gpio_num_t kOtherAudioPin = GPIO_NUM_16;
 constexpr gpio_num_t kInitClock = GPIO_NUM_2;
 constexpr gpio_num_t kInitSelect = GPIO_NUM_42;
 constexpr gpio_num_t kBacklightBrightness = GPIO_NUM_6;  // low is the brightest
@@ -30,17 +32,36 @@ void make_output(gpio_num_t pin, int level) {
     gpio_set_direction(pin, GPIO_MODE_OUTPUT);
 }
 
+// The amplifier plays the difference between the data pin and the other audio pin, so both do the same. They have
+// to change in one write, because even 0.2 us between them are audible.
+void set_data(bool high) {
+    constexpr std::uint32_t kPins = 1u << kInitData | 1u << kOtherAudioPin;
+    if (high) {
+        GPIO.out_w1ts = kPins;
+    } else {
+        GPIO.out_w1tc = kPins;
+    }
+}
+
+// Both pins are high for only a moment, and for as long in each bit, whether it is 0 or 1. So the little that
+// still reaches the speaker does not depend on the data. A write takes at least the 10 ns that the LCD needs
+// between a change of the data and the clock.
+void send_bit(bool bit) {
+    static portMUX_TYPE no_interrupts = portMUX_INITIALIZER_UNLOCKED;
+    portENTER_CRITICAL(&no_interrupts);
+    set_data(bit);
+    GPIO.out_w1ts = 1u << kInitClock;  // the LCD reads the bit
+    set_data(!bit);
+    GPIO.out_w1tc = 1u << kInitClock;
+    set_data(false);
+    portEXIT_CRITICAL(&no_interrupts);
+    esp_rom_delay_us(10);
+}
+
 // The init interface needs so few bytes, once, that switching the pins by hand is the shortest way.
 void send_bits(bool is_parameter, std::uint8_t byte) {
     const unsigned bits = is_parameter << 8 | byte;
-    for (int i = 8; i >= 0; --i) {
-        gpio_set_level(kInitClock, 0);
-        gpio_set_level(kInitData, bits >> i & 1);
-        esp_rom_delay_us(1);
-        gpio_set_level(kInitClock, 1);  // the LCD reads the bit
-        esp_rom_delay_us(1);
-    }
-    gpio_set_level(kInitClock, 0);
+    for (int i = 8; i >= 0; --i) send_bit(bits >> i & 1);
 }
 
 void send(const LcdCommand &command) {
@@ -106,6 +127,7 @@ Lcd::Lcd(IoExpander &expander) : frame_sent_(xSemaphoreCreateBinary()) {
     make_output(kInitSelect, 1);
     make_output(kInitClock, 0);
     make_output(kInitData, 0);
+    make_output(kOtherAudioPin, 0);
     expander.set(IoExpander::Pin::LcdReset, false);
     wait_ms(20);
     expander.set(IoExpander::Pin::LcdReset, true);

@@ -18,7 +18,7 @@ flowchart TB
     button -->|EXIO5| board
     slide -->|GPIO44| board
     board -->|RGB,<br/>init SPI| lcd
-    board -->|GPIO2: PWM<br/>EXIO4: standby| driver
+    board -->|GPIO2: PWM| driver
     driver --> motor
     board -->|GPIO16: audio<br/>GPIO1: inverted| rc
     rc --> amp
@@ -51,18 +51,17 @@ so on.
 |---|---|
 | Backlight enable | EXIO2 |
 | LCD reset, active low | EXIO3 |
-| Motor driver: high = on, low = standby | EXIO4 |
 | Button: low = pressed | EXIO5 |
 
 ## Startup order
 
 GPIO1 is first the LCD's init data line and then an audio output, so start the audio after the LCD
-init. GPIO2 is first the LCD's init clock and then the motor's PWM. The motor driver must stay in
-standby until the LCD init is over, or the clock pulses may tap the bell.
+init. GPIO2 is first the LCD's init clock and then the motor's PWM. The motor driver is always on,
+so it gets the clock pulses too. Keep them far below 1 µs, as the firmware does, or they may tap the
+bell.
 
-1. Set EXIO4 low before anything else. Write the expander's output register before its direction
-   register, because outputs default to high. After power-on a pull-down holds EXIO4 low until then.
-   After a crash during a ring it is still high, because a restart does not reset the expander.
+1. Set up the I/O expander, because the LCD's reset and the backlight depend on it. Write its output
+   register before its direction register, because outputs default to high.
 2. Reset and initialise the LCD as described in [display.md](display.md).
 3. Drive GPIO42 high and leave it high. The LCD then ignores GPIO1 and GPIO2.
 4. Hand GPIO2 to the PWM at 0 % duty.
@@ -71,7 +70,9 @@ After that the bell is ready, and everything else can start in any order.
 
 ## Bell motor
 
-- To ring, set EXIO4 high, then start the PWM. To stop, set the PWM to 0, then EXIO4 low.
+- To ring, start the PWM. To stop, set it to 0. The driver's standby pin is wired to 5 V, so the
+  driver is always on.
+- A restart stops the motor, because it releases GPIO2, and the driver has a pull-down on its input.
 - The motor is made for 1.5 V but gets 5 V here. Start with a short burst at 100 %, then run at a
   low duty. About 20 % at 500 Hz should match its original speed (calculated), so tune from there.
 - Do not raise the frequency much. The driver lets the motor coast while the PWM is low, so at 20
@@ -79,7 +80,8 @@ After that the bell is ready, and everything else can start in any order.
 - The PWM keeps running when the firmware hangs. Let the task watchdog guard the code that stops the
   bell, so that a hang restarts the clock and stops the motor.
 - The motor turns one way only. It cannot be reversed or braked.
-- After an overcurrent the driver stays off until EXIO4 goes low and high again.
+- After an overcurrent the driver stays off **until the clock is unplugged**. The firmware can
+  neither notice nor end that, and the bell stays silent until then.
 
 ## Audio
 

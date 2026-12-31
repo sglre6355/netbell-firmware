@@ -170,15 +170,24 @@ private:
     int firmware(std::uint16_t connection, const std::string &value) {
         const std::string_view content = std::string_view(value).substr(std::min<std::size_t>(1, value.size()));
         bool accepted = false;
+        // start_image replaces an unfinished image. Only its sender may do that.
+        if (firmware_client_ != BLE_HS_CONN_HANDLE_NONE && connection != firmware_client_) return kUploadRefused;
         if (value.starts_with(kUploadData)) {
             accepted = connection == firmware_client_ && updater_.add_to_image(content);
         } else if (value.starts_with(kUploadStart) && content.size() == sizeof(std::uint32_t)) {
             accepted = updater_.start_image(to_size(content));
-            firmware_client_ = connection;
-            request_short_intervals(connection);
+            if (accepted) {
+                firmware_client_ = connection;
+                request_short_intervals(connection);
+            }
         }
-        if (!accepted && connection == firmware_client_) updater_.drop_image();
+        if (!accepted && connection == firmware_client_) drop_firmware();
         return accepted ? 0 : kUploadRefused;
+    }
+
+    void drop_firmware() {
+        updater_.drop_image();
+        firmware_client_ = BLE_HS_CONN_HANDLE_NONE;
     }
 
     // The same for a face or a sound
@@ -186,7 +195,7 @@ private:
         const std::string_view content = std::string_view(value).substr(std::min<std::size_t>(1, value.size()));
         bool accepted = false;
         if (value.starts_with(kUploadData)) {
-            if (upload_ && connection == upload_client_) {
+            if (upload_ && connection == upload_client_ && !content.empty()) {
                 const auto complete = upload_->add(content);
                 accepted = complete.has_value();
                 if (!complete || *complete) upload_.reset();
@@ -235,7 +244,7 @@ private:
                 });
                 break;
             case BLE_GAP_EVENT_DISCONNECT:
-                if (event.disconnect.conn.conn_handle == firmware_client_) updater_.drop_image();
+                if (event.disconnect.conn.conn_handle == firmware_client_) drop_firmware();
                 if (event.disconnect.conn.conn_handle == upload_client_) upload_.reset();
                 worker_.post([this, connection = event.disconnect.conn.conn_handle] {
                     remove_client(connection);

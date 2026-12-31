@@ -187,7 +187,7 @@ and sound. The first byte of a write tells what follows:
 | First byte | Then |
 |---|---|
 | 0 | One byte, 1 for a face or 2 for a sound, then the size of the file in bytes, as a 32-bit number, lowest byte first. This starts an upload. |
-| 1 | The next bytes of the file, up to 511 |
+| 1 | The next 1 to 511 bytes of the file |
 
 Wait for the response to each write before the next one. If the last write succeeds, the clock has
 checked and stored the file. It does not restart.
@@ -202,12 +202,13 @@ large, `busy` during another upload, or `storage`.
 
 ## Firmware
 
-The image goes to the firmware characteristic. The first byte of a write tells what follows:
+The image goes to the firmware characteristic. Until the transfer ends or the client disconnects,
+only that client can replace the pending image. The first byte identifies the type of write.
 
 | First byte | Then |
 |---|---|
 | 0 | Size of the image in bytes, as a 32-bit number, lowest byte first. This starts an upload. |
-| 1 | The next bytes of the image, up to 511 |
+| 1 | The next 1 to 511 bytes of the image |
 
 1. Start the upload, then write the image from its beginning to its end. Wait for the response to
    each write before the next one.

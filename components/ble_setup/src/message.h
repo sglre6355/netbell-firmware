@@ -13,11 +13,12 @@ namespace netbell {
 // Puts messages together again.
 class MessageReader {
 public:
-    // Returns the message once its last piece is there. What exceeds 8 KB is missing in it.
+    // Returns the message once its last piece is there. A broken or oversized message yields empty text.
     std::optional<std::string> add(std::string_view piece);
 
 private:
     std::string message_;
+    bool receiving_ = false;
 };
 
 // piece_size includes the first byte.

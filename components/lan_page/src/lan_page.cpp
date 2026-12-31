@@ -33,9 +33,10 @@ std::string random_number() {
     return text;
 }
 
-// What exceeds 8 KB is missing in it, so a longer request is refused like any other broken one.
+// Treat an oversized body as an empty (invalid) request. A prefix might itself be a valid command.
 std::optional<std::string> read_body(httpd_req_t *request) {
-    std::string body(std::min(request->content_len, kMaxBodySize), '\0');
+    if (request->content_len > kMaxBodySize) return std::string{};
+    std::string body(request->content_len, '\0');
     for (std::size_t received = 0; received < body.size();) {
         const int count = httpd_req_recv(request, body.data() + received, body.size() - received);
         if (count <= 0) return std::nullopt;

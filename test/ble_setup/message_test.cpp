@@ -45,7 +45,22 @@ TEST_CASE("a message cannot fill the memory") {
     const std::string piece(500, 'x');
     CHECK(!reader.add("\x01" + piece));
     for (int i = 0; i < 100; ++i) CHECK(!reader.add('\0' + piece));
-    CHECK(reader.add("\x02" + piece)->size() == 8192);
+    CHECK(reader.add("\x02" + piece) == "");
+    CHECK(reader.add("\x03" "ok") == "ok");
+}
+
+TEST_CASE("an oversized message never executes a complete prefix") {
+    MessageReader reader;
+    std::string command = R"({"op":"stop"})";
+    command.resize(8192, ' ');
+    auto pieces = split_message(command + " ", 512);
+    for (std::size_t i = 0; i + 1 < pieces.size(); ++i) CHECK_FALSE(reader.add(pieces[i]));
+    CHECK(reader.add(pieces.back()) == "");
+    CHECK(reader.add("\x02" "orphan") == "");
+    CHECK(reader.add("\x07" "reserved") == "");
+    CHECK(reader.add("\x03" "next") == "next");
+    CHECK(split_message(command, 1).empty());
+    CHECK(split_message(command, 0).empty());
 }
 
 }  // namespace

@@ -51,6 +51,9 @@ Both lie in the partition `spare`, which has 1728 KB:
 
 A file comes over the [LAN page](requirements.md#lan-page) or [BLE](ble.md#face-and-sound).
 
+The LAN page shows how much the browser has sent. It waits for the clock to check the file before
+allowing another upload or a face reset. A reset asks for confirmation.
+
 1. If the start of the file already shows that it is not valid, the clock refuses it and keeps the
    old one. For example, an incompatible WAV format in the first 4 KB leaves the old sound intact.
    Files of 4 KB or less pass all checks in memory before the clock erases anything. Otherwise it

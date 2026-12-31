@@ -28,7 +28,7 @@
   input, select, button { font: inherit; }
   label > input:not([type=checkbox]), select { display: block; width: 100%; padding: .4rem; }
   input[type=checkbox] { width: 1.3rem; height: 1.3rem; vertical-align: middle; accent-color: var(--accent); }
-  input[type=range] { accent-color: var(--accent); }
+  input[type=range], progress { accent-color: var(--accent); }
   button { padding: .4rem 1rem; }
   .days label { display: inline-block; margin: 0 .4rem 0 0; }
   .presets { display: flex; gap: .4rem; flex-wrap: wrap; }
@@ -66,9 +66,11 @@
   <section>
     <h2>文字盤と音声</h2>
     <dl id="files"></dl>
-    <label>文字盤のファイル <input id="face" type="file"></label>
+    <label>文字盤のファイル (1280 KBまで) <input id="face" type="file" accept=".face"></label>
     <p><button id="reset-face">最初の文字盤に戻す</button></p>
-    <label>音声のファイル <input id="sound" type="file"></label>
+    <label>音声のファイル (448 KBまで) <input id="sound" type="file" accept=".wav"></label>
+    <p id="sending" role="status" hidden><label>送信中です。このページを閉じないでください。
+      <progress></progress></label></p>
     <button id="play">音声を再生</button>
     <button id="stop-sound">再生を止める</button>
   </section>
@@ -166,7 +168,7 @@ function problem(reason, form) {
 
 async function post(path, body) {
   const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), body instanceof File ? 120000 : 15000);
+  const timer = setTimeout(() => timeout.abort(), 15000);
   try {
     const response = await fetch(path, {method: 'POST', body, signal: timeout.signal});
     return {code: response.status, text: await response.text()};
@@ -184,7 +186,7 @@ const ask = (request, form) => send('/api', JSON.stringify(request), form);
 
 async function send(path, body, form) {
   const started = session;
-  const {code, text} = await post(path, body);
+  const {code, text} = await (body instanceof File ? upload(path, body) : post(path, body));
   if (session !== started) throw expired;  // never restore private data after logout
   if (code === 401) {
     showLogin();
@@ -299,24 +301,47 @@ $('stop').onclick = act(() => ask({op: 'stop'}));
 
 const LARGEST = {face: 1280 * 1024, sound: 448 * 1024};
 
+// Only XMLHttpRequest reports how many bytes the browser has sent. The clock still
+// has to check the file after that, so keep the controls locked until the reply.
+function upload(path, file) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('POST', path);
+    request.timeout = 120000;
+    const progress = $('sending').querySelector('progress');
+    progress.max = file.size;
+    progress.value = 0;
+    request.upload.onprogress = (event) => { progress.value = event.loaded; };
+    request.upload.onload = () => progress.removeAttribute('value');
+    request.onload = () => resolve({code: request.status, text: request.responseText});
+    request.onerror = request.ontimeout = request.onabort = () => reject(new Error('ファイルの送信が中断されました。'));
+    request.send(file);
+  });
+}
+
 for (const kind of ['face', 'sound']) {
   $(kind).onchange = act(async () => {
     const [file] = $(kind).files;
-    if (!file) return;
-    $(kind).disabled = true;
+    $(kind).value = '';
+    if (!file || !$('sending').hidden) return;
+    if (!file.size) throw new Error('ファイルが空です。');
+    if (file.size > LARGEST[kind]) throw new Error(`ファイルが大きすぎます(${LARGEST[kind] / 1024} KBまで)。`);
+    const controls = [$('face'), $('sound'), $('reset-face')];
+    for (const control of controls) control.disabled = true;
+    $('sending').hidden = false;
     try {
-      if (file.size > LARGEST[kind]) throw new Error(`ファイルが大きすぎます(${LARGEST[kind] / 1024} KBまで)。`);
-      say('送信しています…');
       await send(`/${kind}`, file);
       say('新しいファイルに切り替えました。');
     } finally {
-      $(kind).value = '';
-      $(kind).disabled = false;
+      $('sending').hidden = true;
+      for (const control of controls) control.disabled = false;
     }
     await loadStatus();
   });
 }
-$('reset-face').onclick = act(() => ask({op: 'reset_face'}));
+$('reset-face').onclick = act(() => {
+  if (confirm('今の文字盤を消去して最初の文字盤に戻しますか？')) return ask({op: 'reset_face'});
+});
 $('play').onclick = act(async () => {
   await ask({op: 'play_sound'});
   if (!status.switch) say('スイッチがOFFなので、音声は鳴りません。');
@@ -598,7 +623,7 @@ $('login').onsubmit = act(async () => {
 
 let refreshing = false;
 async function refresh() {
-  if (refreshing || main.hidden || document.hidden) return;
+  if (refreshing || main.hidden || document.hidden || !$('sending').hidden) return;
   refreshing = true;
   try {
     await loadStatus();

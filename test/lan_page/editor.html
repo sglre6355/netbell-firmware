@@ -17,6 +17,14 @@ const settings = {identifier: '1234', time_zone: 'JST-9', mqtt_port: 8883, volum
 
 function clock() {
   window.setInterval = () => 0;  // tests call refresh explicitly
+  window.XMLHttpRequest = class {
+    upload = {};
+    open(method, path) { this.path = path; }
+    send(file) {
+      this.file = file;
+      window.transfer = this;
+    }
+  };
   window.fetch = async (path, {body}) => {
     if (path === '/logout' || path === '/login') return new Response(null, {status: 204});
     if (path !== '/api') throw new Error(path);
@@ -144,6 +152,38 @@ async function test() {
   await frame.contentWindow.loadAlarms();
   await check('at capacity', () => find('#add').disabled);
   const client = frame.contentWindow;
+  function chooseFile(kind, size) {
+    const input = find('#' + kind);
+    const data = new client.DataTransfer();
+    data.items.add(new client.File([new Uint8Array(size)], 'test.' + kind));
+    input.files = data.files;
+    input.dispatchEvent(new client.Event('change'));
+  }
+  client.confirm = () => false;
+  click('#reset-face');
+  await check('cancel face reset', () => !requests.some(r => r.op === 'reset_face'));
+  chooseFile('sound', 0);
+  await check('empty file stays local', () => !client.transfer && find('#message').textContent.includes('空'));
+  chooseFile('sound', 448 * 1024 + 1);
+  await check('oversize stays local', () => !client.transfer && find('#message').textContent.includes('448'));
+  chooseFile('face', 100);
+  await check('upload locks both inputs and reset', () => client.transfer?.path === '/face' &&
+    !find('#sending').hidden && find('#sound').disabled && find('#face').disabled && find('#reset-face').disabled);
+  const beforeUpload = requests.length;
+  await client.refresh();
+  await check('no background polling during upload', () => requests.length === beforeUpload);
+  client.transfer.upload.onprogress({loaded: 42});
+  await check('bytes sent', () => find('progress').value === 42 && find('progress').max === 100);
+  client.transfer.upload.onload();
+  await check('wait for clock to validate', () => !find('progress').hasAttribute('value') && find('#sound').disabled);
+  client.transfer.onerror();
+  await check('unlock after interruption', () => !find('#sound').disabled && !find('#face').disabled &&
+    !find('#reset-face').disabled && find('#sending').hidden && find('#message').textContent.includes('中断'));
+  chooseFile('sound', 100);
+  await check('retry with a sound', () => client.transfer?.path === '/sound');
+  Object.assign(client.transfer, {status: 200, responseText: '{"ok":true}'});
+  client.transfer.onload();
+  await check('successful upload', () => find('#sending').hidden && find('#message').textContent.includes('切り替え'));
   const originalFetch = client.fetch;
   let release;
   const held = new Promise(resolve => { release = resolve; });

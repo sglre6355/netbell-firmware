@@ -69,8 +69,9 @@ included. Join the bytes of all pieces before you decode them, because a charact
 two of them. A request can have up to 8 KB. Send exactly one object with unique field names. Strings
 must not contain a zero character, even as `\u0000`.
 
-While too many pieces are waiting, the clock refuses a write with the error code `0x11`. Write the
-same piece again a little later.
+Long responses such as a full list of alarms arrive in short bursts. Wait for the last piece even if
+there is a pause. While too many pieces are waiting, the clock refuses a write with the error code
+`0x11`. Write the same piece again a little later.
 
 The field `op` names what to do:
 

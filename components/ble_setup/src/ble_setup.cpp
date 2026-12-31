@@ -336,12 +336,14 @@ private:
     void respond(std::uint16_t connection, std::string_view message) {
         const int piece_size = std::min(ble_att_mtu(connection) - kNotificationOverhead, kMaxValueSize);
         if (piece_size <= 1) return;  // the client has left
-        send_message(message, piece_size, [&](const std::string &piece) { return notify(connection, piece); });
+        // Waiting for free mbufs alone can still exhaust NimBLE's separate HCI event pool.
+        send_message(message, piece_size, [&](const auto &piece) { return notify(connection, piece); },
+                     [] { vTaskDelay(pdMS_TO_TICKS(20)); });
     }
 
     // The buffers of the BLE stack may be in use, so it can take some tries.
     bool notify(std::uint16_t connection, const std::string &piece) {
-        for (int i = 0; i < kMaxRetries; ++i) {
+        for (int i = 0; i < kMaxRetries && open_; ++i) {
             if (os_msys_num_free() > kSpareBuffers) {
                 os_mbuf *data = ble_hs_mbuf_from_flat(piece.data(), piece.size());
                 const int error =

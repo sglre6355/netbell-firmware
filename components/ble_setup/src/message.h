@@ -21,8 +21,10 @@ private:
     bool receiving_ = false;
 };
 
-// piece_size includes the first byte. Send one piece at a time and stop on the first failure.
+// piece_size includes the first byte. Stop on the first failure. Pause between short bursts
+// so the BLE stack can process controller events even when send() never runs out of data buffers.
 bool send_message(std::string_view message, std::size_t piece_size,
-                  const std::function<bool(const std::string &)> &send);
+                  const std::function<bool(const std::string &)> &send,
+                  const std::function<void()> &pause = {});
 
 }  // namespace netbell

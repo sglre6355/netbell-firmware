@@ -31,17 +31,26 @@ std::optional<std::string> MessageReader::add(std::string_view piece) {
 }
 
 bool send_message(std::string_view message, std::size_t piece_size,
-                  const std::function<bool(const std::string &)> &send) {
+                  const std::function<bool(const std::string &)> &send,
+                  const std::function<void()> &pause) {
     if (piece_size < 2) return false;
     std::string piece;
     char flags = kFirst;
+    // Budget both notifications and bytes. A 512-byte value alone spans several HCI packets.
+    const int burst = piece_size > 256 ? 2 : 4;
+    int sent = 0;
     do {
+        if (sent == burst) {
+            if (pause) pause();
+            sent = 0;
+        }
         const std::string_view content = message.substr(0, piece_size - 1);
         message.remove_prefix(content.size());
         if (message.empty()) flags |= kLast;
         piece.assign(1, flags);
         piece.append(content);
         if (!send(piece)) return false;
+        ++sent;
         flags = 0;
     } while (!message.empty());
     return true;

@@ -26,6 +26,33 @@ TEST_CASE("a large response stops immediately when a notification fails") {
     CHECK(calls == 3);
 }
 
+TEST_CASE("a full alarm list leaves time to drain Bluetooth events between bursts") {
+    for (const std::size_t size : {20, 256, 257, 512}) {
+        const int limit = size > 256 ? 2 : 4;
+        int queued = 0;
+        int pauses = 0;
+        std::string received;
+        const auto send = [&](const std::string &piece) {
+            received += piece.substr(1);
+            return ++queued <= limit;
+        };
+        const auto pause = [&] {
+            CHECK(queued == limit);
+            queued = 0;
+            ++pauses;
+        };
+        const std::string list(24'000, 'x');
+        REQUIRE(send_message(list, size, send, pause));
+        CHECK(received == list);
+        CHECK(pauses == static_cast<int>((list.size() - 1) / (size - 1)) / limit);
+        CHECK(queued > 0);
+        queued = 0;
+        pauses = 0;
+        CHECK(send_message(std::string(limit * (size - 1), 'x'), size, send, pause));
+        CHECK(pauses == 0);
+    }
+}
+
 TEST_CASE("every piece tells whether it is the first or the last one") {
     CHECK(split_message("", 20) == std::vector<std::string>{"\x03"});
     CHECK(split_message("abc", 4) == std::vector<std::string>{"\x03" "abc"});

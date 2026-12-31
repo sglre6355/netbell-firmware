@@ -78,7 +78,8 @@ After that the bell is ready, and everything else can start in any order.
 - Do not raise the frequency much. The driver lets the motor coast while the PWM is low, so at 20
   kHz the current never builds up, and the motor may not turn at all below 50 %.
 - The PWM keeps running when the firmware hangs. Let the task watchdog guard the code that stops the
-  bell, so that a hang restarts the clock and stops the motor.
+  bell, so that a hang restarts the clock and stops the motor. Arm the burst and cutoff timers
+  before starting PWM. Restart if either timer fails to start or a PWM change fails.
 - The motor turns one way only. It cannot be reversed or braked.
 - After an overcurrent the driver stays off **until the clock is unplugged**. The firmware can
   neither notice nor end that, and the bell stays silent until then.

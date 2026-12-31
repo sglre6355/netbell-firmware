@@ -21,7 +21,7 @@ constexpr int kStrongestPercent = 40;
 
 constexpr int kLongestRingMs = 30'000;
 
-void set_duty(int duty) { ESP_ERROR_CHECK_WITHOUT_ABORT(ledc_set_duty_and_update(kMode, kChannel, duty, 0)); }
+void set_duty(int duty) { ESP_ERROR_CHECK(ledc_set_duty_and_update(kMode, kChannel, duty, 0)); }
 
 esp_timer_handle_t make_timer(const char *name, esp_timer_cb_t callback, void *motor) {
     esp_timer_create_args_t args = {};
@@ -64,10 +64,13 @@ void BellMotor::start(int strength) {
     const std::lock_guard lock(mutex_);
     const int percent_x100 = kWeakestPercent * 100 + (kStrongestPercent - kWeakestPercent) * strength;
     running_duty_ = kFullDuty * percent_x100 / 10'000;
+    // Both timers must be armed before applying full power. A driver error restarts the
+    // clock and releases GPIO2, including when an attempt to stop the PWM fails.
+    started_ = esp_timer_get_time();
+    ESP_ERROR_CHECK(esp_timer_start_once(cutoff_timer_, kLongestRingMs * 1000));
+    ESP_ERROR_CHECK(esp_timer_start_once(burst_timer_, kBurstMs * 1000));
     running_ = true;
     set_duty(kFullDuty);
-    esp_timer_start_once(burst_timer_, kBurstMs * 1000);
-    esp_timer_start_once(cutoff_timer_, kLongestRingMs * 1000);
 }
 
 void BellMotor::stop() {
@@ -83,12 +86,14 @@ void BellMotor::stop() {
 
 void BellMotor::end_burst() {
     const std::lock_guard lock(mutex_);
-    if (running_) set_duty(running_duty_);
+    // A callback from a replaced ring may have been waiting for the lock.
+    if (running_ && esp_timer_get_time() - started_ >= kBurstMs * 1000) set_duty(running_duty_);
 }
 
 // The core stops the bell in time. This only matters if it hangs.
 void BellMotor::cut_off() {
     const std::lock_guard lock(mutex_);
+    if (!running_ || esp_timer_get_time() - started_ < kLongestRingMs * 1000) return;
     running_ = false;
     set_duty(0);
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <mutex>
 
 #include "core/ports.h"
@@ -27,6 +28,7 @@ private:
     esp_timer *cutoff_timer_;
 
     std::mutex mutex_;  // the timers have their own task
+    std::int64_t started_ = 0;  // microseconds on the timer clock
     bool running_ = false;
     int running_duty_ = 0;
 };

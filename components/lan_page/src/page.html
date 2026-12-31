@@ -72,8 +72,8 @@
   <section>
     <h2>設定</h2>
     <form id="settings">
-      <label>ベルの強さ <input name="bell_strength" type="range" min="0" max="100"></label>
-      <label>音量 <input name="volume" type="range" min="0" max="100"></label>
+      <label>ベルの強さ <output id="strength-value"></output><input name="bell_strength" type="range" min="0" max="100"></label>
+      <label>音量 <output id="volume-value"></output><input name="volume" type="range" min="0" max="100"></label>
       <label>識別名(英小文字、数字、ハイフン)
         <input name="identifier" required maxlength="20" pattern="[a-z0-9\-]+" autocapitalize="off"></label>
       <label>タイムゾーン(POSIX形式) <input name="time_zone" required autocapitalize="off"></label>
@@ -86,6 +86,7 @@
         <label>ユーザー名 <input name="mqtt_user" autocapitalize="off" autocomplete="off"></label>
         <label>MQTTのパスワード(変えるときだけ入力)
           <input name="mqtt_password" type="password" autocomplete="new-password"></label>
+        <label><input id="clear-mqtt" type="checkbox"> 保存したMQTTのパスワードを消去する</label>
       </fieldset>
       <label>このページのパスワード(変えるときだけ入力)
         <input name="lan_password" type="password" maxlength="64" autocomplete="new-password"></label>
@@ -425,21 +426,50 @@ alarmForm.onsubmit = changeAlarm(() => {
 
 // Settings
 
+let originalSettings;
+function showLevels() {
+  $('strength-value').value = settingsForm.bell_strength.value + '%';
+  $('volume-value').value = settingsForm.volume.value + '%';
+}
+settingsForm.oninput = showLevels;
+$('clear-mqtt').onchange = () => {
+  settingsForm.mqtt_password.disabled = $('clear-mqtt').checked;
+};
+
 async function loadSettings() {
   const {settings} = await ask({op: 'get_settings'});
   settingsForm.reset();
   fill(settingsForm, settings);
+  originalSettings = read(settingsForm);
+  $('clear-mqtt').onchange();
+  showLevels();
 }
 
+let savingSettings = false;
 settingsForm.onsubmit = act(async () => {
-  const settings = read(settingsForm);
-  // Passwords cannot be read, so an empty field means that nothing was entered.
-  if (!settings.mqtt_password) delete settings.mqtt_password;
-  if (!settings.lan_password) delete settings.lan_password;
-  await ask({op: 'set_settings', settings}, settingsForm);
-  say(`保存しました。このページのアドレスは http://netbell-${settings.identifier}.local です。`);
-  if (settings.lan_password) await logIn(settings.lan_password);
-  await loadSettings();
+  if (savingSettings) return;
+  // A phone may have edited other settings over BLE since the page loaded.
+  const changes = Object.fromEntries(Object.entries(read(settingsForm))
+    .filter(([key, value]) => value !== originalSettings[key]));
+  // Password managers can fill a field after page load. Only an explicit clear sends an empty password.
+  if (!changes.lan_password) delete changes.lan_password;
+  if (!changes.mqtt_password) delete changes.mqtt_password;
+  if ($('clear-mqtt').checked) changes.mqtt_password = '';
+  if (!Object.keys(changes).length) return say('変更はありません。');
+
+  savingSettings = true;
+  const fields = settingsForm.querySelectorAll('input, button');
+  for (const field of fields) field.disabled = true;
+  try {
+    await ask({op: 'set_settings', settings: changes}, settingsForm);
+    if (changes.lan_password) await logIn(changes.lan_password);
+    await loadSettings();
+    say(`保存しました。このページのアドレスは http://netbell-${originalSettings.identifier}.local です。`);
+  } finally {
+    savingSettings = false;
+    for (const field of fields) field.disabled = false;
+    $('clear-mqtt').onchange();
+  }
 });
 
 // Forms, whose fields have the same names as in the requests

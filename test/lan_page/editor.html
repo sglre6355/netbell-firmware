@@ -13,6 +13,7 @@ const frame = document.querySelector('iframe');
 const requests = [];
 let alarms = [];
 let rejectSave = false;
+const settings = {identifier: '1234', time_zone: 'JST-9', mqtt_port: 8883, volume: 50, bell_strength: 20};
 
 function clock() {
   window.fetch = async (path, {body}) => {
@@ -29,7 +30,10 @@ function handle(command) {
       return {ok: true, status: {active_alarm: null, uptime: 10, playing_sound: true,
         setup_mode: true, update_progress: 35, mqtt: 'off', switch: true}};
     case 'get_settings':
-      return {ok: true, settings: {identifier: '1234', time_zone: 'JST-9', mqtt_port: 8883}};
+      return {ok: true, settings};
+    case 'set_settings':
+      if ('volume' in command.settings) settings.volume = command.settings.volume;
+      return {ok: true};
     case 'get_alarms':
       return {ok: true, alarms};
     case 'put_alarm':
@@ -66,6 +70,21 @@ async function test() {
   await check('initial load', () => !find('main').hidden);
   await check('live status', () => find('#status').textContent.includes('35%') &&
     find('#status').textContent.includes('設定モード') && find('#files').textContent.includes('再生中'));
+  const settingsForm = find('#settings');
+  const saves = () => requests.filter(r => r.op === 'set_settings');
+  await check('initial levels', () => find('#strength-value').value === '20%');
+  settings.identifier = 'elsewhere';
+  settingsForm.volume.value = '71';
+  settingsForm.volume.dispatchEvent(new Event('input', {bubbles: true}));
+  await check('preview volume', () => find('#volume-value').value === '71%');
+  settingsForm.requestSubmit();
+  await check('refresh concurrent changes', () => settingsForm.identifier.value === 'elsewhere');
+  await check('only changed fields sent', () => JSON.stringify(saves()[0].settings) === '{"volume":71}');
+  click('#clear-mqtt');
+  await check('explicit password removal', () => settingsForm.mqtt_password.disabled);
+  settingsForm.requestSubmit();
+  await check('erase password', () => saves().length === 2 && saves()[1].settings.mqtt_password === '');
+  await check('reset password fields', () => !settingsForm.mqtt_password.disabled && !find('#clear-mqtt').checked);
   click('#add');
   await check('new alarms start enabled', () => form.enabled.checked);
   form.time.value = '07:05';

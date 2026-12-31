@@ -30,6 +30,7 @@ constexpr std::int64_t kDay = 24 * 60 * 60 * kSecond;
 constexpr std::int64_t kRetry = 60 * 60 * kSecond;
 
 const std::string kDamaged = "受け取ったファームウェアは使えません";
+const std::string kAlreadyRunning = "このバージョンのファームウェアはすでに動作しています";
 const std::string kInterrupted = "ファームウェアの受信が途中で切れました";
 
 std::string running_version() { return esp_app_get_description()->version; }
@@ -55,6 +56,7 @@ struct Updater::IncomingImage {
     std::size_t received = 0;
     esp_ota_handle_t handle = 0;
     bool installed = false;
+    bool same_version = false;
     SemaphoreHandle_t checked = xSemaphoreCreateBinary();
 
     ~IncomingImage() { vSemaphoreDelete(checked); }
@@ -181,7 +183,7 @@ bool Updater::start_image(std::size_t size) {
     drop_image();
     if (slot_is_taken_.exchange(true)) return false;
     image_ = std::make_unique<IncomingImage>(esp_ota_get_next_update_partition(nullptr), size);
-    if (size == 0 || size > image_->slot->size ||
+    if (!image_->slot || size == 0 || size > image_->slot->size ||
         esp_ota_begin(image_->slot, OTA_WITH_SEQUENTIAL_WRITES, &image_->handle) != ESP_OK) {
         discard_image(kDamaged);
         return false;
@@ -192,12 +194,13 @@ bool Updater::start_image(std::size_t size) {
 
 bool Updater::add_to_image(std::string_view piece) {
     if (!image_) return false;
-    image_->received += piece.size();
-    if (image_->received > image_->size || esp_ota_write(image_->handle, piece.data(), piece.size()) != ESP_OK) {
+    if (piece.empty() || piece.size() > image_->size - image_->received ||
+        esp_ota_write(image_->handle, piece.data(), piece.size()) != ESP_OK) {
         esp_ota_abort(image_->handle);
         discard_image(kDamaged);
         return false;
     }
+    image_->received += piece.size();
     report_progress(static_cast<int>(100ULL * image_->received / image_->size));
     if (image_->received < image_->size) return true;
 
@@ -208,7 +211,7 @@ bool Updater::add_to_image(std::string_view piece) {
     if (installed) {
         image_.reset();
     } else {
-        discard_image(kDamaged);
+        discard_image(image_->same_version ? kAlreadyRunning : kDamaged);
     }
     return installed;
 }
@@ -228,11 +231,14 @@ void Updater::discard_image(const std::string &reason) {
 
 void Updater::install_incoming_image() {
     esp_app_desc_t description;
-    const bool installed = esp_ota_end(image_->handle) == ESP_OK &&
-                           esp_ota_set_boot_partition(image_->slot) == ESP_OK &&
-                           esp_ota_get_partition_description(image_->slot, &description) == ESP_OK;
+    const bool verified = esp_ota_end(image_->handle) == ESP_OK &&
+                          esp_ota_get_partition_description(image_->slot, &description) == ESP_OK;
+    const auto version = verified ? image_version(description.version) : std::nullopt;
+    image_->same_version = version && *version == running_version();
+    const bool installed = version && !image_->same_version &&
+                           esp_ota_set_boot_partition(image_->slot) == ESP_OK;
     if (installed) {
-        log_->add_trial(UpdatePath::Ble, description.version);
+        log_->add_trial(UpdatePath::Ble, *version);
         report_step(true);
     }
     image_->installed = installed;
@@ -256,6 +262,7 @@ void Updater::restart_when_allowed(bool automatic) {
 }
 
 void Updater::report_progress(std::optional<int> percent) {
+    if (percent && percent == status_.progress) return;
     status_.progress = percent;
     core_.post([status = status_](Core &core) { core.report(status); });
 }

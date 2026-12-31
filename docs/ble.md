@@ -221,6 +221,8 @@ happens to an unfinished image when the connection ends. `last_update` in the st
 and the upload has to start from the beginning.
 
 The clock does not accept an upload while it installs an update by itself or tries out a new image.
+It also refuses a file with the same version as the running firmware. A different version that
+failed an earlier trial can still be retried over BLE.
 
 A new image has to prove itself, see [requirements.md](requirements.md#firmware-updates). If it does
 not manage to start setup mode, the previous image comes back within minutes.

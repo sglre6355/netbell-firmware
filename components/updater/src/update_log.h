@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -15,12 +16,11 @@ class UpdateLog {
 public:
     explicit UpdateLog(Storage &storage);
 
-    // To be called at every start. Returns the path if the running image is on trial. If an image was on
-    // trial and is not any more, it has failed.
-    std::optional<UpdatePath> start(bool on_trial);
+    // To be called at every start. Returns the path if the running image is on trial.
+    std::optional<UpdatePath> start(bool on_trial, const std::string &running_version);
 
-    // The next start is the trial of this version.
-    void add_trial(UpdatePath path, const std::string &version);
+    // Make the trial recoverable before changing the boot partition.
+    bool begin_trial(UpdatePath path, const std::string &version, const std::function<bool()> &select_image);
     void pass_trial(const std::string &running_version);
 
     bool has_failed(const std::string &version) const;
@@ -30,9 +30,10 @@ public:
     void set_last_result(const std::string &result);
 
 private:
-    void add_failure(const std::string &version);
+    bool add_failure(const std::string &version);
 
     Storage &storage_;
+    std::optional<std::string> pending_failure_;  // set at startup if the history could not be saved
 };
 
 }  // namespace netbell

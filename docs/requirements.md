@@ -176,6 +176,9 @@ presses count, and the display shows what will happen while the button is held:
   update address or, after an update over BLE, start the setup service again. If it does not, or if
   the clock restarts before that, the previous image comes back. The clock never installs such a
   version again by itself.
+- The clock records the version and how it arrived before selecting the new image for boot. If it
+  cannot save that record it keeps the current image. A power cut between saving and selecting
+  counts as a failed trial, so the version can still be retried manually over BLE.
 - Accept only signed images, see [build.md](build.md#signing-key). The clock checks them with the
   key of the image it runs, so sign the first one too. Keep the signing key out of the repository,
   and do not lose it: without it, assembled clocks can no longer be updated.

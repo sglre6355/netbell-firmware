@@ -78,13 +78,13 @@ public:
 
     int percent() const { return size_ ? static_cast<int>(100LL * written_ / size_) : 0; }
 
-    bool install() {
-        if (!complete_) return false;
+    const esp_partition_t *finish() {
+        if (!complete_) return nullptr;
         // A pending alarm can postpone the restart for hours. Release the TLS connection first.
         esp_http_client_cleanup(std::exchange(client_, nullptr));
         buffer_.reset();
         writing_ = false;  // esp_ota_end consumes the handle even if signature verification fails
-        return esp_ota_end(handle_) == ESP_OK && esp_ota_set_boot_partition(slot_) == ESP_OK;
+        return esp_ota_end(handle_) == ESP_OK ? slot_ : nullptr;
     }
 
 private:

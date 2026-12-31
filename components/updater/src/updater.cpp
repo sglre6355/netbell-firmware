@@ -66,7 +66,7 @@ struct Updater::IncomingImage {
 Updater::Updater(CoreTask &core, Storage &storage)
     : core_(core),
       log_(std::make_unique<UpdateLog>(storage)),
-      trial_(log_->start(is_on_trial())),
+      trial_(log_->start(is_on_trial(), running_version())),
       slot_is_taken_(trial_.has_value()) {
     status_.last_result = log_->last_result();
     report_progress(std::nullopt);
@@ -133,8 +133,8 @@ void Updater::try_out_running_image() {
     if (esp_timer_get_time() >= kTrial) vTaskSuspend(nullptr);  // too late, see below
 
     ESP_ERROR_CHECK(esp_timer_stop(trial_timer_));
-    log_->pass_trial(running_version());
     ESP_ERROR_CHECK(esp_ota_mark_app_valid_cancel_rollback());
+    log_->pass_trial(running_version());
     report_result(log_->last_result());
     slot_is_taken_ = false;
 }
@@ -173,8 +173,11 @@ void Updater::install(RemoteImage &image, const std::string &version) {
     do {
         report_progress(image.percent());
     } while (image.load());
-    if (!image.install()) return report_result(version + "をインストールできませんでした");
-    log_->add_trial(UpdatePath::Wifi, version);
+    const auto *slot = image.finish();
+    if (!slot || !log_->begin_trial(UpdatePath::Wifi, version,
+                                    [slot] { return esp_ota_set_boot_partition(slot) == ESP_OK; })) {
+        return report_result(version + "をインストールできませんでした");
+    }
     restart_when_allowed(true);
 }
 
@@ -236,12 +239,9 @@ void Updater::install_incoming_image() {
                           esp_ota_get_partition_description(image_->slot, &description) == ESP_OK;
     const auto version = verified ? image_version(description.version) : std::nullopt;
     image_->same_version = version && *version == running_version();
-    const bool installed = version && !image_->same_version &&
-                           esp_ota_set_boot_partition(image_->slot) == ESP_OK;
-    if (installed) {
-        log_->add_trial(UpdatePath::Ble, *version);
-        report_step(true);
-    }
+    const bool installed = version && !image_->same_version && log_->begin_trial(
+        UpdatePath::Ble, *version, [this] { return esp_ota_set_boot_partition(image_->slot) == ESP_OK; });
+    if (installed) report_step(true);
     image_->installed = installed;
     xSemaphoreGive(image_->checked);  // from here on, the image may be gone
     if (!installed) vTaskDelete(nullptr);

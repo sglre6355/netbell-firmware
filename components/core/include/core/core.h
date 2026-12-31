@@ -23,6 +23,7 @@ struct Device {
     std::string new_lan_password;  // becomes the password if there is none yet
     std::string version;
     std::string restart_reason;
+    std::uint64_t alarm_revision_seed = 0;  // fresh random value at each boot
 };
 
 // What the adapters report about their part.
@@ -120,7 +121,9 @@ public:
     const Settings &settings() const;
     std::expected<void, Refusal> change_settings(const Settings &settings);
     std::vector<Alarm> alarms() const;
-    std::uint32_t alarm_revision() const;
+    std::uint64_t alarm_revision() const;
+    // False if the clock restarted or the ID was reused since the caller read the list.
+    bool same_alarm_since(int id, std::uint64_t revision) const;
     std::expected<int, Refusal> put_alarm(const Alarm &alarm);  // without an ID, it adds a new one
     // Apply a partial change to the alarm as it stands after processing any due rings.
     using AlarmEdit = std::function<std::expected<void, Refusal>(Alarm &)>;

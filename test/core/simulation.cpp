@@ -49,8 +49,9 @@ Simulation::Simulation(const std::string &time) {
 }
 
 void Simulation::start() {
+    // Use a different, reproducible revision seed each boot.
     core = std::make_unique<Core>(Core::Ports{clock, motor, speaker, storage, files, system},
-                                  Device{"1a2b", "random", "1.0", "power on"});
+                                  Device{"1a2b", "random", "1.0", "power on", boot_number_++ << 32});
     tick();
 }
 

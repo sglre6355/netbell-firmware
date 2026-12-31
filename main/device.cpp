@@ -25,10 +25,8 @@ std::string last_digits_of_mac() {
 std::string random_password() {
     constexpr std::string_view kCharacters = "abcdefghjkmnpqrstuvwxyz23456789";  // none that look alike
     constexpr int kLength = 10;                                                 // about 50 bits
-    bootloader_random_enable();
     std::string password;
     for (int i = 0; i < kLength; ++i) password += kCharacters[esp_random() % kCharacters.size()];
-    bootloader_random_disable();
     return password;
 }
 
@@ -63,7 +61,10 @@ bool restarted_after_crash() {
 Device describe_device() {
     Device device;
     device.default_identifier = last_digits_of_mac();
+    bootloader_random_enable();
     device.new_lan_password = random_password();
+    esp_fill_random(&device.alarm_revision_seed, sizeof device.alarm_revision_seed);
+    bootloader_random_disable();
     device.version = esp_app_get_description()->version;
     device.restart_reason = restart_reason();
     return device;

@@ -80,8 +80,8 @@ The field `op` names what to do:
 | `get_settings` | | `settings` |
 | `set_settings` | `settings` | |
 | `get_alarms` | | `alarms`, `alarm_revision` |
-| `put_alarm` | `alarm` | `id` |
-| `delete_alarm` | `id` | |
+| `put_alarm` | `alarm`, optional `alarm_revision` for an edit | `id` |
+| `delete_alarm` | `id`, optional `alarm_revision` | |
 | `ring` | `seconds` | |
 | `stop` | | |
 | `snooze` | | |
@@ -98,6 +98,7 @@ why:
 | `json` | The request is not a JSON object, or it is too long |
 | `op` | There is no such operation |
 | `id` | There is no alarm with this ID |
+| `alarm_revision` | The list number is invalid, the clock restarted or the original alarm no longer exists |
 | `full` | There are 50 alarms already |
 | `sound` | There is no sound to play |
 | `no_snooze` | No alarm is active, it is already snoozing, or it has no snoozes available |
@@ -136,8 +137,17 @@ Ignore fields that you do not know, because later versions may add some. The
 that alarm, and every field that is left out keeps its value. Limits and defaults are in
 [alarms.md](alarms.md).
 
-The `alarm_revision` number in the list also appears in the status. If it changes, read the list
-again. Read it on every new connection too, because the number starts over at boot.
+The `alarm_revision` number in the list also appears in the status. It starts at a random value on
+each boot. Keep the exact JSON integer (up to 15 decimal digits) and read the list again when it
+changes or on a new connection. After a restart, select the alarm again before editing or deleting
+it. The clock rejects revisions from the previous boot.
+
+When editing or deleting an alarm, send the revision of the list from which the alarm was chosen.
+For example, `{"op":"delete_alarm","id":2,"alarm_revision":7}` deletes alarm 2 only if it has kept
+that ID since revision 7. If another client deleted it and added a different alarm in the same slot,
+the request fails. Changes to other fields of the original alarm are fine. Omit the revision when
+adding a new alarm or making a copy. Clients that omit it on edits and deletions still address
+whichever alarm has that ID now.
 
 | Field | Value |
 |---|---|

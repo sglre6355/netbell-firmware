@@ -1,6 +1,7 @@
 #include "api.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <ctime>
 #include <expected>
 #include <memory>
@@ -227,6 +228,18 @@ Answer get_alarms(Core &core, const cJSON *) {
     return answer;
 }
 
+// Editing and checking the ID both run in the core task. A deletion followed by a
+// new alarm in the same slot must not turn an old editor into one for the new alarm.
+bool same_alarm(const Core &core, int id, const cJSON *request) {
+    const cJSON *revision = cJSON_GetObjectItemCaseSensitive(request, "alarm_revision");
+    if (!revision) return true;  // clients may still send just the ID
+    if (!cJSON_IsNumber(revision)) return false;
+    const double number = revision->valuedouble;
+    if (!(number >= 0 && number <= core.alarm_revision())) return false;
+    const auto value = static_cast<std::uint64_t>(number);
+    return number == value && core.same_alarm_since(id, value);
+}
+
 // An alarm with an ID changes the one that has it, any other alarm is a new one.
 Answer put_alarm(Core &core, const cJSON *request) {
     const cJSON *json = cJSON_GetObjectItemCaseSensitive(request, "alarm");
@@ -235,6 +248,7 @@ Answer put_alarm(Core &core, const cJSON *request) {
     if (const cJSON *field = cJSON_GetObjectItemCaseSensitive(json, "id")) {
         if (!read(field, target) || target == 0) return std::unexpected("id");
     }
+    if (!same_alarm(core, target, request)) return std::unexpected("alarm_revision");
     const auto id = core.put_alarm(target, [&](Alarm &alarm) { return read_fields(json, alarm); });
     if (!id) return std::unexpected(id.error().reason);
     Json answer = make_answer();
@@ -245,6 +259,7 @@ Answer put_alarm(Core &core, const cJSON *request) {
 Answer delete_alarm(Core &core, const cJSON *request) {
     int id;
     if (!read(cJSON_GetObjectItemCaseSensitive(request, "id"), id)) return std::unexpected("id");
+    if (!same_alarm(core, id, request)) return std::unexpected("alarm_revision");
     if (const auto result = core.remove_alarm(id); !result) return std::unexpected(result.error().reason);
     return make_answer();
 }

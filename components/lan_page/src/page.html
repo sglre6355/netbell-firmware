@@ -151,6 +151,7 @@ const alarmForm = $('editor').querySelector('form');
 
 const PROBLEMS = {
   id: 'このアラームは、もうありません。',
+  alarm_revision: 'アラームを一覧から選び直してください。',
   full: 'アラームは50個までです。',
   storage: '保存できませんでした。',
   sound: '音声がまだありません。',
@@ -387,7 +388,7 @@ async function loadAlarms() {
     enabled.onchange = act(async () => {
       enabled.disabled = true;
       try {
-        await ask({op: 'put_alarm', alarm: {id: alarm.id, enabled: enabled.checked}}, alarmForm);
+        await ask({op: 'put_alarm', alarm_revision, alarm: {id: alarm.id, enabled: enabled.checked}}, alarmForm);
       } catch (error) {
         enabled.checked = alarm.enabled;
         throw error;
@@ -403,7 +404,7 @@ async function loadAlarms() {
     const details = document.createElement('small');
     details.textContent = scheduleText(alarm);
     button.append(time, alarm.name, details);
-    button.onclick = () => edit(alarm);
+    button.onclick = () => edit(alarm, alarm_revision);
 
     item.append(enabled, button);
     return item;
@@ -442,10 +443,12 @@ function showScheduleFields() {
 alarmForm.schedule.onchange = showScheduleFields;
 
 let originalAlarm;  // undefined for new alarms and copies
+let originalRevision;  // keep the revision of the list that opened this editor
 
-function edit(alarm) {
+function edit(alarm, revision) {
   alarmForm.reset();
   originalAlarm = alarm;
+  originalRevision = revision;
   $('editor-title').textContent = alarm ? 'アラームの編集' : 'アラームの追加';
   $('editor-error').hidden = true;
   if (alarm) {
@@ -505,7 +508,9 @@ const changeAlarm = (request) => act(async () => {
 });
 
 $('delete').onclick = changeAlarm(() => {
-  if (confirm('このアラームを削除しますか？')) return {op: 'delete_alarm', id: originalAlarm.id};
+  if (confirm('このアラームを削除しますか？')) {
+    return {op: 'delete_alarm', id: originalAlarm.id, alarm_revision: originalRevision};
+  }
 });
 
 alarmForm.onsubmit = changeAlarm(() => {
@@ -522,6 +527,7 @@ alarmForm.onsubmit = changeAlarm(() => {
     }
     if (!Object.keys(alarm).length) return $('editor').close();
     alarm.id = originalAlarm.id;
+    return {op: 'put_alarm', alarm, alarm_revision: originalRevision};
   }
   return {op: 'put_alarm', alarm};
 });

@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -152,6 +153,7 @@ private:
     void tick();
     Millis step(Millis longest);
 
+    std::uint64_t boot_number_ = 0;
     bool idle_ = false;
     int quick_steps_ = 0;  // left until the core has noticed a change of the button or the switch
     bool old_button_down_ = false;

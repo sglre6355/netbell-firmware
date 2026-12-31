@@ -100,8 +100,9 @@ TEST_CASE_FIXTURE(Client, "alarms can be deleted") {
 
 TEST_CASE_FIXTURE(Client, "the status tells clients when they need a new alarm list") {
     cut_power();
-    const auto check_revision = [&](int expected) {
-        const std::string field = R"("alarm_revision":)" + std::to_string(expected) + ",";
+    const auto first = core->alarm_revision();
+    const auto check_revision = [&](int changes) {
+        const std::string field = R"("alarm_revision":)" + std::to_string(first + changes) + ",";
         CHECK(ask(R"({"op":"get_status"})").contains(field));
         CHECK(ask(R"({"op":"get_alarms"})").contains(field));
     };
@@ -123,6 +124,55 @@ TEST_CASE_FIXTURE(Client, "the status tells clients when they need a new alarm l
     check_revision(5);
     CHECK(ask(R"({"op":"delete_alarm","id":2})") == kDone);
     check_revision(6);
+}
+
+TEST_CASE_FIXTURE(Client, "an old list cannot change a replacement alarm using the same ID") {
+    REQUIRE(add(Simulation::at(7, 0)) == 1);
+    const auto edit = R"({"op":"put_alarm","alarm_revision":1,"alarm":{"id":1,"name":"早起き"}})";
+    const auto erase = R"({"op":"delete_alarm","alarm_revision":1,"id":1})";
+    REQUIRE(add(Simulation::at(8, 0)) == 2);
+    put(R"({"id":1,"enabled":false})");
+    CHECK(ask(edit) == R"({"id":1,"ok":true})");  // same alarm, other changes are fine
+    CHECK_FALSE(alarm(1).enabled);
+    CHECK(ask(erase) == kDone);
+
+    REQUIRE(add(Simulation::at(9, 0)) == 1);
+    const auto replacement = alarm(1);
+    CHECK(ask(edit) == refused("alarm_revision"));
+    CHECK(ask(erase) == refused("alarm_revision"));
+    CHECK(alarm(1) == replacement);
+    CHECK(core->alarm_revision() == 6);
+    CHECK(ask(R"({"op":"delete_alarm","alarm_revision":6,"id":1})") == kDone);
+}
+
+TEST_CASE_FIXTURE(Client, "an editor open across a restart cannot change a replacement alarm") {
+    REQUIRE(add(Simulation::at(7, 0)) == 1);
+    const auto old = std::to_string(core->alarm_revision());
+    REQUIRE(ask(R"({"op":"delete_alarm","id":1})") == kDone);
+    REQUIRE(add(Simulation::at(8, 0)) == 1);
+    restart();
+    const auto first = core->alarm_revision();
+    REQUIRE(first > 0xffffffffULL);
+    put(R"({"id":1,"name":"saved"})");
+    REQUIRE(core->alarm_revision() == first + 1);  // the old list was also one change after boot
+    const auto replacement = alarm(1);
+    CHECK(ask(R"({"op":"put_alarm","alarm":{"id":1,"hour":9},"alarm_revision":)" + old + "}") ==
+          refused("alarm_revision"));
+    CHECK(ask(R"({"op":"delete_alarm","id":1,"alarm_revision":)" + old + "}") == refused("alarm_revision"));
+    CHECK(alarm(1) == replacement);
+
+    // A list read after boot can still address an alarm loaded from storage, even after a field edit.
+    CHECK(ask(R"({"op":"delete_alarm","id":1,"alarm_revision":)" + std::to_string(first) + "}") == kDone);
+}
+
+TEST_CASE_FIXTURE(Client, "the list number must be a valid integer from this boot") {
+    add(Simulation::at(7, 0));
+    for (const std::string value : {"null", "false", "-1", "0.5", "2", "4294967296", "1e100", R"("0")"}) {
+        CAPTURE(value);
+        CHECK(ask(R"({"op":"delete_alarm","id":1,"alarm_revision":)" + value + "}") ==
+              refused("alarm_revision"));
+    }
+    CHECK(ask(R"({"op":"delete_alarm","id":1,"alarm_revision":1})") == kDone);
 }
 
 TEST_CASE_FIXTURE(Client, "a failed deletion leaves the alarm running and can be retried") {

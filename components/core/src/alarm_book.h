@@ -16,10 +16,11 @@ namespace netbell {
 // The alarms that are stored in the clock, and when they are due.
 class AlarmBook {
 public:
-    explicit AlarmBook(Storage &storage);
+    AlarmBook(Storage &storage, std::uint64_t revision_seed);
 
     std::vector<Alarm> all() const;
-    std::uint32_t revision() const { return revision_; }
+    std::uint64_t revision() const { return first_revision_ + changes_; }
+    bool same_alarm_since(int id, std::uint64_t revision) const;
     const Alarm *find(int id) const;  // nullptr if there is none
 
     // Adds an alarm without an ID, or replaces the one with the same ID. Returns the ID.
@@ -43,6 +44,7 @@ private:
     struct Entry {
         Alarm alarm;
         std::optional<Seconds> settled;  // the last moment that must not go off (again)
+        std::uint32_t added = 0;  // change number, zero for alarms loaded at startup
 
         std::optional<Seconds> settled_at(std::optional<Seconds> now) const;
     };
@@ -51,7 +53,8 @@ private:
 
     Storage &storage_;
     std::map<int, Entry> entries_;
-    std::uint32_t revision_ = 0;  // visible changes to all() since startup
+    const std::uint64_t first_revision_;
+    std::uint32_t changes_ = 0;  // visible changes to all() since startup
 };
 
 }  // namespace netbell

@@ -36,7 +36,7 @@ struct Core::State {
           device(std::move(with_device)),
           settings(ports.storage, device),
           zone(*TimeZone::parse(settings.get().time_zone)),
-          alarms(ports.storage),
+          alarms(ports.storage, device.alarm_revision_seed),
           interrupted_alarm(ports.storage.load(kActiveAlarmKey)),
           bell(ports.motor) {}
 
@@ -322,7 +322,11 @@ std::expected<void, Refusal> Core::change_settings(const Settings &settings) {
 
 std::vector<Alarm> Core::alarms() const { return state_->alarms.all(); }
 
-std::uint32_t Core::alarm_revision() const { return state_->alarms.revision(); }
+std::uint64_t Core::alarm_revision() const { return state_->alarms.revision(); }
+
+bool Core::same_alarm_since(int id, std::uint64_t revision) const {
+    return state_->alarms.same_alarm_since(id, revision);
+}
 
 std::expected<int, Refusal> Core::put_alarm(const Alarm &alarm) {
     return put_alarm(alarm.id, [&](Alarm &target) -> std::expected<void, Refusal> {

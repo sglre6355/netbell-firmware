@@ -21,7 +21,9 @@ std::optional<Seconds> AlarmBook::Entry::settled_at(std::optional<Seconds> now) 
     return settled;
 }
 
-AlarmBook::AlarmBook(Storage &storage) : storage_(storage) {
+// A 48-bit starting number plus a 32-bit count fits in 15 decimal digits, exact in cJSON and JS.
+AlarmBook::AlarmBook(Storage &storage, std::uint64_t revision_seed)
+    : storage_(storage), first_revision_(revision_seed & ((1ULL << 48) - 1)) {
     for (int id = 1; id <= kMaxAlarms; ++id) {
         const auto text = storage_.load(key(id));
         if (!text) continue;
@@ -44,6 +46,12 @@ std::vector<Alarm> AlarmBook::all() const {
 const Alarm *AlarmBook::find(int id) const {
     const auto entry = entries_.find(id);
     return entry == entries_.end() ? nullptr : &entry->second.alarm;
+}
+
+bool AlarmBook::same_alarm_since(int id, std::uint64_t revision) const {
+    const auto entry = entries_.find(id);
+    return entry != entries_.end() && first_revision_ + entry->second.added <= revision &&
+           revision <= this->revision();
 }
 
 std::expected<int, Refusal> AlarmBook::put(Alarm alarm, const TimeZone &zone, std::optional<Seconds> now) {
@@ -78,9 +86,9 @@ std::expected<int, Refusal> AlarmBook::put(Alarm alarm, const TimeZone &zone, st
         settled = std::max(settled, entries_.at(alarm.id).settled_at(now));
     }
 
-    const Entry entry{alarm, settled};
+    const Entry entry{alarm, settled, old ? entries_.at(alarm.id).added : changes_ + 1};
     if (!store(entry)) return std::unexpected(Refusal{"storage"});
-    if (!old || *old != alarm) ++revision_;
+    if (!old || *old != alarm) ++changes_;
     entries_[alarm.id] = entry;
     return alarm.id;
 }
@@ -89,7 +97,7 @@ std::expected<void, Refusal> AlarmBook::remove(int id) {
     if (!entries_.contains(id)) return std::unexpected(Refusal{"id"});
     if (!storage_.erase(key(id))) return std::unexpected(Refusal{"storage"});
     entries_.erase(id);
-    ++revision_;
+    ++changes_;
     return {};
 }
 
@@ -113,7 +121,7 @@ void AlarmBook::settle(const TimeZone &zone, Seconds now) {
         if (alarm.schedule == Schedule::Once && !alarm.date) {
             // It was set while the time was unknown.
             alarm.date = next_day(alarm, zone, now);
-            ++revision_;
+            ++changes_;
             store(entry);
             continue;
         }
@@ -124,7 +132,7 @@ void AlarmBook::settle(const TimeZone &zone, Seconds now) {
         } else if (moment && moment > settled) {
             alarm.enabled = false;
             if (alarm.schedule == Schedule::Once) alarm.date.reset();
-            ++revision_;
+            ++changes_;
             settled = moment;
         }
         if (settled == entry.settled) continue;

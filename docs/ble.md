@@ -38,6 +38,8 @@ The clock follows Improv Wi-Fi with these choices:
 - The result of the Wi-Fi settings is the address of the LAN page as `http://<IP address>`.
 - If the clock cannot connect within half a minute, it reports the error "unable to connect" and
   goes back to the network from before.
+- Sending new settings during a connection attempt replaces it. The new network has its own
+  half-minute timeout. If it fails, the clock returns to the network it used before either attempt.
 
 ## Requests
 

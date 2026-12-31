@@ -50,13 +50,16 @@ target_link_libraries(api_tests PRIVATE simulation core cjson test_main)
 target_compile_options(api_tests PRIVATE ${warnings})
 
 add_executable(driver_tests
+    ../components/wifi/src/wifi.cpp
+    wifi/wifi_test.cpp
     ../components/speaker/src/pulse_modulator.cpp
     ../components/speaker/src/tones.cpp
     ../components/speaker/src/volume.cpp
     lcd/init_sequence_test.cpp
     speaker/pulse_modulator_test.cpp
     speaker/tones_test.cpp)
-target_include_directories(driver_tests PRIVATE ../components/lcd/src ../components/speaker/src)
+target_include_directories(driver_tests PRIVATE
+    fakes ../components/wifi/include ../components/lcd/src ../components/speaker/src)
 target_compile_definitions(driver_tests PRIVATE DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../docs")
 target_link_libraries(driver_tests PRIVATE core test_main)
 target_compile_options(driver_tests PRIVATE ${warnings})

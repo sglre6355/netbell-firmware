@@ -36,7 +36,8 @@ private:
 
     void on_event(const char *event_base, std::int32_t id, void *data);
     void read_signal();
-    void end_attempt(const std::string &address);
+    void check_timeout();
+    ResultListener end_attempt(bool restore);  // with mutex_ held, call the listener after releasing it
 
     const StatusListener on_status_;
     esp_timer *signal_timer_;

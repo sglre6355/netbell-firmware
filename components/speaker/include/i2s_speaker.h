@@ -39,6 +39,7 @@ private:
 
     i2s_channel_obj_t *channel_;
     QueueDefinition *request_;  // holds one, and a newer one replaces it
+    QueueDefinition *silent_;  // the speaker acknowledges each stop here
 };
 
 }  // namespace netbell

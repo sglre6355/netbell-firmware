@@ -7,6 +7,7 @@
 #include <esp_rom_gpio.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
+#include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <soc/gpio_sig_map.h>
 
@@ -49,10 +50,6 @@ constexpr int kSilentDuty = 128;    // of 256
 constexpr int kSamplesPerDuty = 8;  // 64 ms for the whole ramp
 
 constexpr int kFadeSamples = kSampleRate / 200;  // 5 ms
-
-constexpr int kStopSamples = kFadeSamples + kHeadStart + kDmaSamples + kChunkSamples +
-                             2 * kSilentDuty * kSamplesPerDuty;  // at worst it has just started
-constexpr TickType_t kStopTime = pdMS_TO_TICKS(kStopSamples * 1000 / kSampleRate) + 2;
 
 constexpr int kPriority = 8;  // above the display, because drawing takes longer than the DMA lasts
 constexpr int kStackSize = 4096;
@@ -112,7 +109,8 @@ struct I2sSpeaker::Request {
 };
 
 I2sSpeaker::I2sSpeaker(GetFile get_file)
-    : get_file_(std::move(get_file)), request_(xQueueCreate(1, sizeof(Request))) {
+    : get_file_(std::move(get_file)), request_(xQueueCreate(1, sizeof(Request))), silent_(xSemaphoreCreateBinary()) {
+    ESP_ERROR_CHECK(request_ && silent_ ? ESP_OK : ESP_ERR_NO_MEM);
     static_assert(kSampleRate == kSoundSampleRate);
     start_ramp_pwm();
     hold_pins_low();
@@ -157,19 +155,25 @@ void I2sSpeaker::send(const Request &request) { xQueueOverwrite(request_, &reque
 void I2sSpeaker::stop() {
     playing_file_ = 0;
     send({});
-    vTaskDelay(kStopTime);
+    // Only the core sends requests. It waits here, so nothing can replace this stop.
+    // A fixed delay would slow every ring and still be too short after a slow flash read.
+    xSemaphoreTake(silent_, portMAX_DELAY);
 }
 
 void I2sSpeaker::run() {
     while (true) {
         Request request;
         xQueueReceive(request_, &request, portMAX_DELAY);
+        if (request.what == Request::What::Silence) {
+            xSemaphoreGive(silent_);  // the last ramp finished and both pins are low
+            continue;
+        }
         if (request.what == Request::What::Sound) {
             ToneGenerator tones(request.sound, request.volume);
             play_until_next_request([&](std::span<std::int16_t> block) { return tones.fill(block); });
         }
         if (request.what != Request::What::File) continue;
-        if (const auto file = get_file_()) {
+        if (const auto file = get_file_(); file && uxQueueMessagesWaiting(request_) == 0) {
             SoundDecoder decoder(file->blocks());
             play_until_next_request([&](std::span<std::int16_t> block) {
                 if (!decoder.fill(block)) return false;

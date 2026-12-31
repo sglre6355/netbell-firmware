@@ -158,6 +158,9 @@ presses count, and the display shows what will happen while the button is held:
   version, result of the last update, uptime, last reset reason, Wi-Fi signal and MQTT state.
 - Logging out clears the cookie for this browser at this address. Changing the LAN password ends all
   sessions, including those at other addresses.
+- Status refreshes pause while the page is hidden and resume as soon as it is visible. On a slow
+  connection the page waits for the pending refresh and retries lost alarm lists. Commands that
+  change the clock are never retried automatically.
 - Saves only the settings edited on the page. An empty password field keeps the current password. A
   separate checkbox clears the MQTT password.
 - Takes finished files for the face and the sound, and can bring back the default face. It does not

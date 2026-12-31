@@ -16,6 +16,7 @@ let rejectSave = false;
 const settings = {identifier: '1234', time_zone: 'JST-9', mqtt_port: 8883, volume: 50, bell_strength: 20};
 
 function clock() {
+  window.setInterval = () => 0;  // tests call refresh explicitly
   window.fetch = async (path, {body}) => {
     if (path === '/logout' || path === '/login') return new Response(null, {status: 204});
     if (path !== '/api') throw new Error(path);
@@ -142,10 +143,46 @@ async function test() {
   alarms = Array.from({length: 50}, (_, i) => ({id: i + 1, schedule: 'once', hour: 7, minute: 0}));
   await frame.contentWindow.loadAlarms();
   await check('at capacity', () => find('#add').disabled);
+  const client = frame.contentWindow;
+  const originalFetch = client.fetch;
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  let waiting = 0;
+  client.fetch = async (...args) => {
+    ++waiting;
+    await held;
+    return originalFetch(...args);
+  };
+  const refreshing = client.refresh();
+  await client.refresh();
+  await check('one pending poll at a time', () => waiting === 1);
+  release();
+  await refreshing;
+  client.fetch = async () => new Response('broken');
+  await client.loadAlarms().then(() => { throw new Error('bad reply accepted'); }, error => {
+    if (!error.message.includes('応答')) throw error;
+  });
+  client.fetch = originalFetch;
+  alarms = [];
+  await client.refresh();
+  await check('retry a lost alarm list', () => !find('li') && !find('#add').disabled);
+  let releaseList;
+  const heldList = new Promise(resolve => { releaseList = resolve; });
+  alarms = [{id: 1, hour: 8, minute: 5, name: 'private', schedule: 'once'}];
+  client.fetch = async (...args) => {
+    const response = await originalFetch(...args);
+    if (args[0] === '/api') await heldList;
+    return response;
+  };
+  const delayed = client.loadAlarms().catch(() => {});
   settingsForm.mqtt_password.value = 'not saved';
   click('#logout');
   await check('return to login', () => !find('#login').hidden && find('main').hidden && find('#logout').hidden);
   await check('clear private fields', () => !find('li') && settingsForm.mqtt_password.value === '');
+  releaseList();
+  await delayed;
+  await check('late response after logout stays hidden', () => !find('li'));
+  client.fetch = originalFetch;
   find('#login').password.value = 'another session';
   find('#login').requestSubmit();
   await check('login again', () => !find('main').hidden && !find('#logout').hidden && find('li'));

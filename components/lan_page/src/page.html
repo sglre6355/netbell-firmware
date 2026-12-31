@@ -165,23 +165,37 @@ function problem(reason, form) {
 }
 
 async function post(path, body) {
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), body instanceof File ? 120000 : 15000);
   try {
-    const response = await fetch(path, {method: 'POST', body});
+    const response = await fetch(path, {method: 'POST', body, signal: timeout.signal});
     return {code: response.status, text: await response.text()};
   } catch {
+    if (timeout.signal.aborted) throw new Error('時計から応答がありません。変更が反映されたか確認してください。');
     throw new Error('時計に接続できません。');
+  } finally {
+    clearTimeout(timer);
   }
 }
 
+let session = 0;
+const expired = new Error();
 const ask = (request, form) => send('/api', JSON.stringify(request), form);
 
 async function send(path, body, form) {
+  const started = session;
   const {code, text} = await post(path, body);
+  if (session !== started) throw expired;  // never restore private data after logout
   if (code === 401) {
     showLogin();
     throw new Error('ログインしてください。');
   }
-  const answer = JSON.parse(text);
+  let answer;
+  try {
+    answer = JSON.parse(text);
+  } catch {
+    throw new Error('時計からの応答を読み取れませんでした。');
+  }
   if (!answer.ok) throw new Error(problem(answer.error, form));
   return answer;
 }
@@ -200,7 +214,7 @@ const act = (action) => async (event) => {
   try {
     await action(event);
   } catch (error) {
-    say(error.message);
+    if (error !== expired) say(error.message);
   }
 };
 
@@ -272,7 +286,7 @@ async function loadStatus() {
   ]);
   // An alarm changes by itself when it was due.
   const alarms = (from) => JSON.stringify([from?.next_alarm, from?.active_alarm]);
-  if (!old || alarms(old) !== alarms(status)) await loadAlarms();
+  if (!old || alarms(old) !== alarms(status) || alarmsRequested !== alarmsShown) await loadAlarms();
 }
 
 $('ring').onclick = act(async () => {
@@ -311,8 +325,14 @@ $('stop-sound').onclick = act(() => ask({op: 'stop_sound'}));
 
 // Alarms
 
+// A save and a status refresh can both request the list. Keep only the latest reply.
+// If it was lost, try again with the next status refresh.
+let alarmsRequested = 0, alarmsShown = 0;
 async function loadAlarms() {
+  const request = ++alarmsRequested;
   const {alarms} = await ask({op: 'get_alarms'});
+  if (request !== alarmsRequested) return;
+  alarmsShown = request;
   $('count').textContent = `(${alarms.length}/50)`;
   $('add').disabled = alarms.length >= 50;
   alarms.sort((a, b) => a.hour - b.hour || a.minute - b.minute);
@@ -541,6 +561,7 @@ function read(form) {
 // Start
 
 function showLogin() {
+  ++session;
   main.hidden = $('logout').hidden = true;
   $('editor').close();
   for (const form of [alarmForm, settingsForm, $('login')]) form.reset();
@@ -575,10 +596,22 @@ $('login').onsubmit = act(async () => {
   await start();
 });
 
+let refreshing = false;
+async function refresh() {
+  if (refreshing || main.hidden || document.hidden) return;
+  refreshing = true;
+  try {
+    await loadStatus();
+  } catch (error) {
+    if (error !== expired) say(error.message);
+  } finally {
+    refreshing = false;
+  }
+}
+
 start().catch(showLogin);
-setInterval(() => {
-  if (!main.hidden && !document.hidden) loadStatus().catch((error) => say(error.message));
-}, 3000);
+setInterval(refresh, 3000);
+document.addEventListener('visibilitychange', refresh);
 </script>
 </body>
 </html>

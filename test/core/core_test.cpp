@@ -341,6 +341,18 @@ TEST_CASE("the random password of the LAN page is made only once") {
     CHECK(sim.core->settings().lan_password == "first");
 }
 
+TEST_CASE("a damaged stored number cannot wrap to a valid setting") {
+    Simulation sim;
+    sim.storage.values["volume"] = "4294967396";  // 2^32 + 100
+    sim.storage.values["mqtt_port"] = "-4294967295";
+    sim.storage.values["bell_strength"] = "75";
+    sim.restart();
+    const Settings &settings = sim.core->settings();
+    CHECK(settings.volume == Settings{}.volume);
+    CHECK(settings.mqtt_port == Settings{}.mqtt_port);
+    CHECK(settings.bell_strength == 75);
+}
+
 TEST_CASE("all settings survive a restart") {
     Simulation sim;
     Settings settings;

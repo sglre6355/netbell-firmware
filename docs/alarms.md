@@ -25,6 +25,8 @@ Cancelling a copy leaves the original alone.
   is set or switched on, and store it. Editing just the name or ring options keeps that date.
 - An alarm set for once or for one date turns itself off after it was due.
 - A paused alarm skips every day before the given date, then carries on by itself.
+- At startup the clock skips alarms with invalid saved fields. Other alarms still work, and fields
+  added by a newer firmware are ignored after a rollback.
 
 ## While an alarm is active
 

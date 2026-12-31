@@ -85,15 +85,34 @@ void write(const Alarm &alarm, Record &record) {
 
 std::optional<Alarm> read_alarm(const Record &record) {
     Alarm alarm;
-    alarm.enabled = record.number("enabled").value_or(alarm.enabled);
+    // Older records can lack a field. A damaged value, on the other hand, must not
+    // enable a disabled alarm, lift a pause or turn another schedule into "once".
+    const auto stored_number = [&](const char *key, int fallback) -> std::int64_t {
+        const auto text = record.text(key);
+        return text ? parse_integer(*text).value_or(-1) : fallback;
+    };
+    const auto enabled = stored_number("enabled", alarm.enabled);
+    const auto snooze = stored_number("snooze", alarm.snooze);
+    const auto weekdays = stored_number("weekdays", alarm.weekdays);
+    const auto schedule = parse_schedule(record.text("schedule").value_or(to_string(alarm.schedule)));
+    if (enabled < 0 || enabled > 1 || snooze < 0 || snooze > 1 || weekdays < 0 || weekdays > 0x7F ||
+        !schedule) return std::nullopt;
+
+    alarm.enabled = enabled;
     alarm.name = record.text("name").value_or("");
-    alarm.schedule = parse_schedule(record.text("schedule").value_or("")).value_or(alarm.schedule);
-    alarm.date = parse_date(record.text("date").value_or(""));
-    alarm.weekdays = static_cast<int>(record.number("weekdays").value_or(0));
-    alarm.paused_until = parse_date(record.text("paused_until").value_or(""));
-    alarm.snooze = record.number("snooze").value_or(alarm.snooze);
+    alarm.schedule = *schedule;
+    alarm.weekdays = static_cast<int>(weekdays);
+    alarm.snooze = snooze;
+    if (const auto date = record.text("date")) {
+        alarm.date = parse_date(*date);
+        if (!alarm.date) return std::nullopt;
+    }
+    if (const auto pause = record.text("paused_until")) {
+        alarm.paused_until = parse_date(*pause);
+        if (!alarm.paused_until) return std::nullopt;
+    }
     for (const AlarmNumber &number : kAlarmNumbers) {
-        const auto value = record.number(number.name).value_or(alarm.*number.value);
+        const auto value = stored_number(number.name, alarm.*number.value);
         if (value < number.min || value > number.max) return std::nullopt;
         alarm.*number.value = static_cast<int>(value);
     }

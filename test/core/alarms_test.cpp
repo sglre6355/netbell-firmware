@@ -923,6 +923,24 @@ TEST_CASE("an invalid interrupted alarm cannot ring or hold up the next startup"
     CHECK_FALSE(sim.motor.running);
 }
 
+TEST_CASE("a damaged schedule cannot ring with defaults or affect another alarm") {
+    for (const auto *field : {"enabled=2", "schedule=unknown", "weekdays=4294967298", "date=2026-02-29",
+                              "paused_until=bad", "snooze=-1", "rings=oops"}) {
+        CAPTURE(field);
+        Simulation sim;
+        sim.add(Simulation::on_weekdays(6, 1));
+        sim.add(Simulation::at(6, 2));
+        sim.storage.values.at("alarm1") += std::string(field) + "\n";
+        sim.storage.values.at("alarm2") += "future_option=1\n";
+        sim.restart();
+        REQUIRE(sim.core->alarms().size() == 1);
+        sim.run_until("06:01:00");
+        CHECK_FALSE(sim.motor.running);
+        sim.run_until("06:02:00");
+        CHECK(sim.motor.running);
+    }
+}
+
 TEST_CASE("a damaged timestamp cannot move the next weekday alarm out of the calendar") {
     Simulation sim;
     sim.add(Simulation::on_weekdays(6, 1));

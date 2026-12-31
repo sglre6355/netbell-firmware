@@ -48,7 +48,9 @@ SettingsStore::SettingsStore(Storage &storage, const Device &device)
     }
     for (const NumberSetting &setting : kNumberSettings) {
         const auto number = parse_integer(storage_.load(setting.name).value_or(""));
-        if (number) accept(setting.value, static_cast<int>(*number));
+        if (number && *number >= setting.min && *number <= setting.max) {
+            settings_.*setting.value = static_cast<int>(*number);
+        }
     }
     if (!storage_.load("lan_password")) storage_.save("lan_password", settings_.lan_password);
 }

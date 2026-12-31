@@ -90,6 +90,20 @@ async function test() {
   click('#add');
   await check('new alarms start enabled', () => form.enabled.checked);
   form.time.value = '07:05';
+  form.schedule.value = 'weekdays';
+  form.schedule.dispatchEvent(new Event('change'));
+  const days = () => [...form.weekdays].filter(box => box.checked).map(box => box.value).join('');
+  form.requestSubmit();
+  await check('reject an empty week before saving', () => !find('#editor-error').hidden &&
+    !requests.some(r => r.op === 'put_alarm'));
+  click('.presets button:first-child');
+  await check('every day', () => days() === '0123456');
+  click('.presets button:last-child');
+  await check('weekends', () => days() === '06');
+  click('.presets button:nth-child(2)');
+  await check('weekdays', () => days() === '12345');
+  form.weekdays[3].click();
+  await check('adjust a preset', () => days() === '1245');
   form.elements.name.value = '<b>朝</b>';
   form.enabled.checked = false;
   form.requestSubmit();
@@ -98,6 +112,7 @@ async function test() {
   await check('literal alarm name', () => find('li').textContent.includes('<b>朝</b>') && !find('li b'));
   click('li button');
   await check('keep disabled', () => !form.enabled.checked);
+  await check('keep edited days', () => days() === '1245');
   form.elements.name.value = '起床';
   alarms[0].rings = 8;  // another client edited this field
   rejectSave = true;

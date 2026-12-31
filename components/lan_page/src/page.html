@@ -31,6 +31,8 @@
   input[type=range] { accent-color: var(--accent); }
   button { padding: .4rem 1rem; }
   .days label { display: inline-block; margin: 0 .4rem 0 0; }
+  .presets { display: flex; gap: .4rem; flex-wrap: wrap; }
+  .presets button { flex: 1; padding: .3rem .5rem; white-space: nowrap; }
   dialog { width: min(32rem, 100vw - 1rem); max-height: 95vh; border: 1px solid var(--line); border-radius: .8rem; }
   #editor-error { color: var(--accent); }
   #message { position: fixed; bottom: 0; left: 0; right: 0; margin: 0; padding: .8rem 1rem; text-align: center;
@@ -356,6 +358,21 @@ for (const day of [...WEEKDAYS].keys()) {
   alarmForm.querySelector('.days').append(label);
 }
 
+function selectDays(days) {
+  for (const box of alarmForm.weekdays) box.checked = days.includes(Number(box.value));
+}
+
+const presets = document.createElement('div');
+presets.className = 'presets';
+for (const [text, days] of [['毎日', [0, 1, 2, 3, 4, 5, 6]], ['平日', [1, 2, 3, 4, 5]], ['週末', [0, 6]]]) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = text;
+  button.onclick = () => selectDays(days);
+  presets.append(button);
+}
+alarmForm.querySelector('.days').append(presets);
+
 function showScheduleFields() {
   for (const field of alarmForm.querySelectorAll('[data-schedule]')) {
     field.hidden = field.dataset.schedule !== alarmForm.schedule.value;
@@ -374,7 +391,7 @@ function edit(alarm) {
   if (alarm) {
     fill(alarmForm, alarm);
     alarmForm.time.value = timeText(alarm.hour, alarm.minute).padStart(5, '0');
-    for (const box of alarmForm.weekdays) box.checked = alarm.weekdays.includes(Number(box.value));
+    selectDays(alarm.weekdays);
   }
   $('delete').hidden = !alarm;
   $('copy-alarm').hidden = !alarm || $('add').disabled;
@@ -395,6 +412,12 @@ $('copy-alarm').onclick = () => {
 };
 
 // Keep errors inside the modal, and only allow one save or deletion at a time.
+function editorError(message) {
+  $('editor-error').textContent = message;
+  $('editor-error').hidden = false;
+  $('editor-error').scrollIntoView({block: 'nearest'});
+}
+
 let savingAlarm = false;
 $('editor').oncancel = (event) => {
   if (savingAlarm) event.preventDefault();
@@ -412,9 +435,7 @@ const changeAlarm = (request) => act(async () => {
     $('editor').close();
   } catch (error) {
     if (!$('editor').open) throw error;  // login expired
-    $('editor-error').textContent = error.message;
-    $('editor-error').hidden = false;
-    $('editor-error').scrollIntoView({block: 'nearest'});
+    editorError(error.message);
     return;
   } finally {
     savingAlarm = false;
@@ -431,6 +452,9 @@ alarmForm.onsubmit = changeAlarm(() => {
   const {time, ...alarm} = read(alarmForm);
   [alarm.hour, alarm.minute] = time.split(':').map(Number);
   alarm.weekdays = [...alarmForm.weekdays].filter((box) => box.checked).map((box) => Number(box.value));
+  if (alarm.schedule === 'weekdays' && !alarm.weekdays.length) {
+    return editorError('曜日を1つ以上選んでください。');
+  }
   // A one-time alarm can disable itself while its editor is open. Send only intentional changes.
   if (originalAlarm) {
     for (const key of Object.keys(alarm)) {

@@ -1,5 +1,6 @@
 #include "display.h"
 
+#include <esp_check.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -40,8 +41,9 @@ void connect_lvgl(Lcd &lcd) {
 
 Display::Display(Lcd &lcd, GetFace get_face) : lcd_(lcd), get_face_(std::move(get_face)) {
     TaskHandle_t task;
-    xTaskCreate([](void *self) { static_cast<Display *>(self)->run(); }, "display", kStackSize, this, kPriority,
-                &task);
+    const TaskFunction_t entry = [](void *self) { static_cast<Display *>(self)->run(); };
+    const bool started = xTaskCreate(entry, "display", kStackSize, this, kPriority, &task) == pdPASS;
+    ESP_ERROR_CHECK(started ? ESP_OK : ESP_ERR_NO_MEM);
     task_ = task;
 }
 

@@ -136,8 +136,9 @@ I2sSpeaker::I2sSpeaker(GetFile get_file)
     config.gpio_cfg.din = GPIO_NUM_NC;
     ESP_ERROR_CHECK(i2s_channel_init_std_mode(channel_, &config));
 
-    xTaskCreate([](void *self) { static_cast<I2sSpeaker *>(self)->run(); }, "speaker", kStackSize, this, kPriority,
-                nullptr);
+    const TaskFunction_t entry = [](void *self) { static_cast<I2sSpeaker *>(self)->run(); };
+    const bool started = xTaskCreate(entry, "speaker", kStackSize, this, kPriority, nullptr) == pdPASS;
+    ESP_ERROR_CHECK(started ? ESP_OK : ESP_ERR_NO_MEM);
 }
 
 void I2sSpeaker::play(Sound sound, int volume) {

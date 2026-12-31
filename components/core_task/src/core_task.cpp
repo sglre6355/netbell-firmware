@@ -16,8 +16,9 @@ constexpr int kStackSize = 8192;
 }  // namespace
 
 CoreTask::CoreTask(std::unique_ptr<Core> core, Inputs &inputs) : core_(std::move(core)), inputs_(inputs) {
-    xTaskCreate([](void *self) { static_cast<CoreTask *>(self)->loop(); }, "core", kStackSize, this, kPriority,
-                nullptr);
+    const TaskFunction_t entry = [](void *self) { static_cast<CoreTask *>(self)->loop(); };
+    const bool started = xTaskCreate(entry, "core", kStackSize, this, kPriority, nullptr) == pdPASS;
+    ESP_ERROR_CHECK(started ? ESP_OK : ESP_ERR_NO_MEM);
 }
 
 void CoreTask::add_listener(Listener listener) {
@@ -33,7 +34,8 @@ void CoreTask::post(Job job) {
 }
 
 void CoreTask::run(const Job &job) {
-    const SemaphoreHandle_t done = xSemaphoreCreateBinary();
+    StaticSemaphore_t storage;
+    const SemaphoreHandle_t done = xSemaphoreCreateBinaryStatic(&storage);
     post([&](Core &core) {
         job(core);
         xSemaphoreGive(done);

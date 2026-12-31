@@ -124,6 +124,7 @@ bool IRAM_ATTR on_frame_sent(esp_lcd_panel_handle_t, const esp_lcd_rgb_panel_eve
 }  // namespace
 
 Lcd::Lcd(IoExpander &expander) : frame_sent_(xSemaphoreCreateBinary()) {
+    ESP_ERROR_CHECK(frame_sent_ ? ESP_OK : ESP_ERR_NO_MEM);
     make_output(kInitSelect, 1);
     make_output(kInitClock, 0);
     make_output(kInitData, 0);

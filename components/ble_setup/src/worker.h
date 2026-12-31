@@ -1,5 +1,6 @@
 #pragma once
 
+#include <esp_check.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
@@ -17,8 +18,9 @@ public:
     using Job = std::function<void()>;
 
     Worker(const char *name, int stack_size, int priority) {
-        xTaskCreate([](void *self) { static_cast<Worker *>(self)->loop(); }, name, stack_size, this, priority,
-                    nullptr);
+        const TaskFunction_t entry = [](void *self) { static_cast<Worker *>(self)->loop(); };
+        const bool started = xTaskCreate(entry, name, stack_size, this, priority, nullptr) == pdPASS;
+        ESP_ERROR_CHECK(started ? ESP_OK : ESP_ERR_NO_MEM);
     }
 
     void post(Job job) {

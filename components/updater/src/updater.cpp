@@ -57,7 +57,8 @@ struct Updater::IncomingImage {
     esp_ota_handle_t handle = 0;
     bool installed = false;
     bool same_version = false;
-    SemaphoreHandle_t checked = xSemaphoreCreateBinary();
+    StaticSemaphore_t storage{};
+    SemaphoreHandle_t checked = xSemaphoreCreateBinaryStatic(&storage);
 
     ~IncomingImage() { vSemaphoreDelete(checked); }
 };

@@ -30,8 +30,9 @@ std::string online(bool ringing, bool switch_on) {
 
 MqttRemote::MqttRemote(CoreTask &core) : core_(core) {
     TaskHandle_t task;
-    xTaskCreate([](void *self) { static_cast<MqttRemote *>(self)->run(); }, "mqtt_remote", kStackSize, this,
-                kPriority, &task);
+    const TaskFunction_t entry = [](void *self) { static_cast<MqttRemote *>(self)->run(); };
+    const bool started = xTaskCreate(entry, "mqtt_remote", kStackSize, this, kPriority, &task) == pdPASS;
+    ESP_ERROR_CHECK(started ? ESP_OK : ESP_ERR_NO_MEM);
     task_ = task;
 }
 

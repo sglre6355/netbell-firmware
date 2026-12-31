@@ -105,4 +105,13 @@ with tempfile.TemporaryDirectory() as folder:
         with wave.open(str(raw), "wb") as output:
             output.setparams((2, 2, 44100, 0, "NONE", ""))
             output.writeframes(bytes(44100 * 4))
-        convert("sound", raw, pathlib.Path(folder, "converted.wav"), "--seconds", "0.2")
+        destination = pathlib.Path(folder, "converted.wav")
+        convert("sound", raw, destination, "--seconds", "0.2")
+        before = destination.read_bytes()
+        for duration in [0, 120]:
+            with wave.open(str(raw), "wb") as output:
+                output.setparams((1, 2, 16000, 0, "NONE", ""))
+                output.writeframes(bytes(16000 * duration * 2))
+            convert("sound", raw, destination, valid=False)
+            assert destination.read_bytes() == before
+        convert("sound", raw, destination, "--seconds", "1")

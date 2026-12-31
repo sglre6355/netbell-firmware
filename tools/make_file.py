@@ -223,10 +223,14 @@ def make_face(args):
 
 
 def make_sound(args):
-    command = ["ffmpeg", "-v", "error", "-i", str(args.input), "-map", "0:a:0", "-map_metadata", "-1"]
+    command = ["ffmpeg", "-nostdin", "-v", "error", "-abort_on", "empty_output", "-i", str(args.input),
+               "-map", "0:a:0", "-map_metadata", "-1"]
     if args.seconds:
         command += ["-t", str(args.seconds)]
     command += ["-ac", "1", "-ar", "16000", "-c:a", "adpcm_ima_wav", "-block_size", "256", "-bitexact"]
+    # Stop work once the output cannot fit. The extra byte ensures that the size
+    # check rejects a stopped conversion instead of saving a shortened sound.
+    command += ["-fs", str(LARGEST_SOUND + 1)]
     # A file, because ffmpeg can only fill in the sizes if it can go back.
     with tempfile.TemporaryDirectory() as folder:
         result = pathlib.Path(folder, "sound.wav")

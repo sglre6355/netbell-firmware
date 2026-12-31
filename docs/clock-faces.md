@@ -18,6 +18,9 @@ and use `tools/make_file.py sound input.wav clock.wav`. Choose an output path se
 input and any images referenced by the JSON file. The converter replaces an existing output only
 after writing the new file in full.
 
+Sound conversion stops once the result is too large to fit. It rejects empty and oversized sounds.
+Use `--seconds` to select a shorter clip.
+
 ## Check files before uploading
 
 The [PC test build](build.md#tests) also builds `check_file`. It runs the firmware parsers and

@@ -327,9 +327,7 @@ private:
     void respond(std::uint16_t connection, std::string_view message) {
         const int piece_size = std::min(ble_att_mtu(connection) - kNotificationOverhead, kMaxValueSize);
         if (piece_size <= 1) return;  // the client has left
-        for (const std::string &piece : split_message(message, piece_size)) {
-            if (!notify(connection, piece)) return;
-        }
+        send_message(message, piece_size, [&](const std::string &piece) { return notify(connection, piece); });
     }
 
     // The buffers of the BLE stack may be in use, so it can take some tries.

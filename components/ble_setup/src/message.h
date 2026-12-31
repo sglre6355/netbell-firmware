@@ -1,10 +1,10 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 // Messages of any length over BLE, where one write or notification holds little, docs/ble.md. A message
 // goes in pieces, and every piece starts with a byte that tells whether it is the first or the last one.
@@ -21,7 +21,8 @@ private:
     bool receiving_ = false;
 };
 
-// piece_size includes the first byte.
-std::vector<std::string> split_message(std::string_view message, std::size_t piece_size);
+// piece_size includes the first byte. Send one piece at a time and stop on the first failure.
+bool send_message(std::string_view message, std::size_t piece_size,
+                  const std::function<bool(const std::string &)> &send);
 
 }  // namespace netbell

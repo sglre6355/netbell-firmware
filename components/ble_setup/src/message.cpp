@@ -30,18 +30,21 @@ std::optional<std::string> MessageReader::add(std::string_view piece) {
     return std::exchange(message_, {});
 }
 
-std::vector<std::string> split_message(std::string_view message, std::size_t piece_size) {
-    if (piece_size < 2) return {};
-    std::vector<std::string> pieces;
+bool send_message(std::string_view message, std::size_t piece_size,
+                  const std::function<bool(const std::string &)> &send) {
+    if (piece_size < 2) return false;
+    std::string piece;
     char flags = kFirst;
     do {
         const std::string_view content = message.substr(0, piece_size - 1);
         message.remove_prefix(content.size());
         if (message.empty()) flags |= kLast;
-        pieces.push_back(flags + std::string(content));
+        piece.assign(1, flags);
+        piece.append(content);
+        if (!send(piece)) return false;
         flags = 0;
     } while (!message.empty());
-    return pieces;
+    return true;
 }
 
 }  // namespace netbell

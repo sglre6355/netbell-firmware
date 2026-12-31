@@ -8,6 +8,24 @@
 namespace netbell {
 namespace {
 
+std::vector<std::string> split_message(std::string_view message, std::size_t piece_size) {
+    std::vector<std::string> pieces;
+    send_message(message, piece_size, [&](const std::string &piece) {
+        pieces.push_back(piece);
+        return true;
+    });
+    return pieces;
+}
+
+TEST_CASE("a large response stops immediately when a notification fails") {
+    int calls = 0;
+    CHECK_FALSE(send_message(std::string(24000, 'x'), 20, [&](const std::string &piece) {
+        CHECK(piece.size() == 20);
+        return ++calls < 3;
+    }));
+    CHECK(calls == 3);
+}
+
 TEST_CASE("every piece tells whether it is the first or the last one") {
     CHECK(split_message("", 20) == std::vector<std::string>{"\x03"});
     CHECK(split_message("abc", 4) == std::vector<std::string>{"\x03" "abc"});

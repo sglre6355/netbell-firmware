@@ -70,7 +70,10 @@ target_include_directories(ble_setup_tests PRIVATE ../components/ble_setup/src)
 target_link_libraries(ble_setup_tests PRIVATE test_main)
 target_compile_options(ble_setup_tests PRIVATE ${warnings})
 
-add_executable(updater_tests ../components/updater/src/update_log.cpp updater/update_log_test.cpp)
+add_executable(updater_tests
+    ../components/updater/src/update_log.cpp
+    updater/download_test.cpp
+    updater/update_log_test.cpp)
 target_include_directories(updater_tests PRIVATE ../components/updater/src)
 target_link_libraries(updater_tests PRIVATE simulation core test_main)
 target_compile_options(updater_tests PRIVATE ${warnings})

@@ -163,6 +163,10 @@ presses count, and the display shows what will happen while the button is held:
 
 - Automatic over Wi-Fi. Once a day the clock reads the version of the image at the update address,
   and installs it if it differs from the version that is running. BLE is the fallback.
+- Follow at most five redirects, all over HTTPS. If a version check fails (including a read timeout
+  of 20 seconds), try again in an hour. During the five-minute trial the clock retries sooner.
+- Once the version check succeeds, give up on a stalled download after five consecutive 20-second
+  read timeouts. Receiving more data resets the count.
 - **A bad update must undo itself**, because the USB port is out of reach once the clock is
   assembled. A new image has 5 minutes to show that it can take the next update: it must reach the
   update address or, after an update over BLE, start the setup service again. If it does not, or if

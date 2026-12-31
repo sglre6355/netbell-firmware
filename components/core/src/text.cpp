@@ -47,20 +47,34 @@ std::optional<std::int64_t> parse_integer(std::string_view text) {
     return value;
 }
 
-bool is_nested_deeper_than(int depth, std::string_view json) {
-    int brackets = 0;
+bool may_be_json_object(std::string_view json) {
+    constexpr std::string_view whitespace = " \t\r\n";
+    const auto start = json.find_first_not_of(whitespace);
+    if (start == json.npos || json[start] != '{') return false;
+    int depth = 0;
     bool in_text = false;
-    for (std::size_t i = 0; i < json.size(); ++i) {
+    for (std::size_t i = start; i < json.size(); ++i) {
         const char c = json[i];
+        if (static_cast<unsigned char>(c) < 0x20 && (in_text || !whitespace.contains(c))) return false;
         if (in_text) {
-            if (c == '\\') ++i;
-            if (c == '"') in_text = false;
+            if (c == '\\') {
+                // cJSON stores strings as C strings. An embedded zero would silently shorten a key or value.
+                if (json.substr(++i, 1) == "u") {
+                    const auto hex = json.substr(i + 1, 4);
+                    if (hex.size() != 4 || hex == "0000" || hex.find_first_not_of("0123456789abcdefABCDEF") != hex.npos) {
+                        return false;
+                    }
+                    i += 4;
+                }
+            } else if (c == '"') {
+                in_text = false;
+            }
         } else if (c == '"') {
             in_text = true;
         } else if (c == '{' || c == '[') {
-            if (++brackets > depth) return true;
+            if (++depth > 4) return false;  // cJSON recurses for every bracket
         } else if (c == '}' || c == ']') {
-            --brackets;
+            if (--depth == 0) return json.find_first_not_of(whitespace, i + 1) == json.npos;
         }
     }
     return false;

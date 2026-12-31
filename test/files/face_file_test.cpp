@@ -94,6 +94,12 @@ TEST_CASE("unknown fields do no harm, but unknown layers are refused") {
     CHECK_FALSE(accepts("7"));
 }
 
+TEST_CASE("a valid CRC cannot hide trailing data or a truncated face name") {
+    CHECK_FALSE(read(to_text(make_face(R"({"name":"a","images":[],"layers":[]} {})"))));
+    CHECK_FALSE(read(to_text(make_face(R"({"name":"a\u0000b","images":[],"layers":[]})"))));
+    CHECK(read(to_text(make_face(R"({"name":"{}[]","images":[],"layers":[]}  )"))));
+}
+
 TEST_CASE("a text that is nested too deeply is refused") {
     CHECK_FALSE(read(FaceBuilder{"", {}, "a", ",\"x\":" + std::string(10'000, '[')}.build()));
 }

@@ -249,7 +249,7 @@ std::optional<FaceDescription> read_face(const Source &file) {
     if (!file.read(kDescriptionAt, text) || !has_right_crc(file)) return std::nullopt;
 
     const std::string_view description(reinterpret_cast<const char *>(text.data()), text.size());
-    if (is_nested_deeper_than(4, description)) return std::nullopt;
+    if (!may_be_json_object(description)) return std::nullopt;
     const std::unique_ptr<cJSON, void (*)(cJSON *)> json(cJSON_ParseWithLength(description.data(), description.size()),
                                                          cJSON_Delete);
     FaceDescription face;

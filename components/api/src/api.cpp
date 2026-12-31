@@ -96,6 +96,7 @@ template <class Target>
 std::expected<void, std::string> read_fields(const cJSON *json, Target &target) {
     const cJSON *field;
     cJSON_ArrayForEach(field, json) {
+        if (cJSON_GetObjectItemCaseSensitive(json, field->string) != field) return std::unexpected("json");
         if (!read_field(field, target)) return std::unexpected(field->string);
     }
     return {};
@@ -285,9 +286,13 @@ constexpr Operation kOperations[] = {
 };
 
 Answer carry_out(Core &core, std::string_view request) {
-    if (is_nested_deeper_than(4, request)) return std::unexpected("json");
+    if (request.size() > 8192 || !may_be_json_object(request)) return std::unexpected("json");
     const Json json(cJSON_ParseWithLength(request.data(), request.size()));
     if (!cJSON_IsObject(json.get())) return std::unexpected("json");
+    const cJSON *field;
+    cJSON_ArrayForEach(field, json.get()) {
+        if (cJSON_GetObjectItemCaseSensitive(json.get(), field->string) != field) return std::unexpected("json");
+    }
     std::string name;
     read(cJSON_GetObjectItemCaseSensitive(json.get(), "op"), name);
     const auto operation = std::ranges::find(kOperations, name, &Operation::name);

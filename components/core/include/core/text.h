@@ -13,8 +13,9 @@ std::optional<int> count_characters(std::string_view text);
 
 std::optional<std::int64_t> parse_integer(std::string_view text);
 
-// Parsing JSON calls itself for every bracket, so a hostile text could use up the stack.
-bool is_nested_deeper_than(int depth, std::string_view json);
+// Check the framing, nesting and string limits before passing one object to cJSON.
+// The parser still has to check the syntax.
+bool may_be_json_object(std::string_view json);
 
 // The form in which the core stores records: one "name=value" on each line. The values must not
 // contain line breaks. Unknown names do no harm, so that an older firmware can read the records of

@@ -172,6 +172,26 @@ TEST_CASE_FIXTURE(Client, "the status shows what the clock is doing") {
     CHECK(ask(R"({"op":"get_status"})").contains(R"("time":null,"next_alarm":null,"active_alarm":null)"));
 }
 
+TEST_CASE_FIXTURE(Client, "only a single unambiguous request can change the clock") {
+    const std::string ring = R"({"op":"ring","seconds":5})";
+    CHECK(ask(ring + "{}") == refused("json"));
+    CHECK(ask(ring + '\0') == refused("json"));
+    CHECK(ask(ring + std::string(8193 - ring.size(), ' ')) == refused("json"));
+    CHECK(ask(R"({"op":"ring\u0000x","seconds":5})") == refused("json"));
+    CHECK(ask(R"({"op":"ring","op":"stop","seconds":5})") == refused("json"));
+    CHECK_FALSE(motor.running);
+    CHECK(set(R"({"lan_password":"new\u0000secret"})") == refused("json"));
+    CHECK(set(R"({"lan_password":"new\uZZZZsecret"})") == refused("json"));
+    CHECK(core->settings().lan_password == "random");
+    add(Simulation::at(7, 0));
+    CHECK(put(R"({"id":1,"\u0069d":0})") == refused("json"));
+    CHECK(core->alarms().size() == 1);
+    CHECK(set(R"({"lan_password":"\\u0000"})") == kDone);
+    CHECK(core->settings().lan_password == R"(\u0000)");
+    CHECK(ask("\t" + ring + std::string(8190 - ring.size(), ' ') + "\n") == kDone);
+    CHECK(motor.running);
+}
+
 TEST_CASE_FIXTURE(Client, "anything that is not a request is refused") {
     CHECK(ask("") == refused("json"));
     CHECK(ask("{") == refused("json"));

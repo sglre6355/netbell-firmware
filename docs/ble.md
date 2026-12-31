@@ -64,7 +64,8 @@ piece starts with one byte that is not part of the text:
 
 So a text that fits into one piece starts with the byte 3. A piece has at most 512 bytes, this byte
 included. Join the bytes of all pieces before you decode them, because a character can lie across
-two of them. A request can have up to 8 KB.
+two of them. A request can have up to 8 KB. Send exactly one object with unique field names. Strings
+must not contain a zero character, even as `\u0000`.
 
 While too many pieces are waiting, the clock refuses a write with the error code `0x11`. Write the
 same piece again a little later.

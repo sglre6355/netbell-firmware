@@ -298,6 +298,42 @@ TEST_CASE("every weekday bit stands for the right day") {
     }
 }
 
+TEST_CASE("edits, deletion and a zone change immediately replace the next alarm") {
+    Simulation sim;
+    auto alarm = Simulation::on_weekdays(6, 30);
+    alarm.id = sim.add(alarm);
+    sim.run(1);
+    CHECK(sim.core->may_restart(true));
+    alarm.minute = 5;
+    alarm.name = "soon";
+    sim.add(alarm);
+    REQUIRE(sim.core->view().next_alarm);
+    CHECK(sim.core->view().next_alarm->name == "soon");
+    CHECK_FALSE(sim.core->may_restart(true));
+
+    auto settings = sim.core->settings();
+    settings.time_zone = "UTC0";
+    REQUIRE(sim.core->change_settings(settings));
+    CHECK(sim.core->may_restart(true));
+    sim.set_time("2026-12-28 15:05:00");
+    CHECK(sim.motor.running);
+    REQUIRE(sim.core->remove_alarm(alarm.id));
+    CHECK_FALSE(sim.core->view().next_alarm);
+    CHECK(sim.core->may_restart(true));
+}
+
+TEST_CASE("reading status before a tick cannot consume a due alarm") {
+    Simulation sim;
+    sim.add(Simulation::on_weekdays(6, 1));
+    sim.run(1);
+    sim.clock.advance(59000);
+    const auto next = sim.core->view().next_alarm;
+    REQUIRE(next);
+    CHECK(next->when.tm_mday == 29);
+    sim.run(0.02);
+    CHECK(sim.motor.running);
+}
+
 TEST_CASE("a paused alarm skips every day before the date and then carries on") {
     Simulation sim;
     Alarm alarm = Simulation::on_weekdays(7, 0);

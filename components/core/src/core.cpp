@@ -48,7 +48,8 @@ struct Core::State {
 
     // Alarms and bell
     AlarmBook alarms;
-    std::optional<Seconds> settled_until;          // the time up to which the alarms are dealt with
+    std::optional<Seconds> settled_until;  // all alarms up to this time have been dealt with
+    std::optional<AlarmBook::Next> cached_next;  // invalidated by every alarm or time zone edit
     std::optional<ActiveAlarm> active;
     Seconds saved_round_start = 0;  // of the active alarm, as it was stored last
     std::optional<std::string> interrupted_alarm;  // from before a restart, until the time is known
@@ -78,6 +79,11 @@ struct Core::State {
     Millis now() const { return ports.clock.uptime(); }
 
     void advance();
+    std::optional<AlarmBook::Next> next_at(Seconds utc) const {
+        // A read can fall between a clock change and the next tick. Never advance the schedule here.
+        if (cached_next && settled_until == utc) return cached_next;
+        return alarms.next(zone, utc);
+    }
     void start_ring(std::int64_t seconds);
     void save_active_alarm();
     void end_alarm();
@@ -101,6 +107,9 @@ struct Core::State {
 void Core::State::advance() {
     const auto utc = ports.clock.utc();
     const bool new_second = utc && utc != settled_until;
+    // Once settled, no schedule can change before the next occurrence, unless time goes backwards.
+    // Ring lengths and snoozes still run on every tick.
+    const bool check_schedule = new_second && (!cached_next || utc < settled_until || *utc >= cached_next->moment);
 
     bell.update(now());
     if (!slide_switch.state()) {
@@ -115,8 +124,9 @@ void Core::State::advance() {
             if (!active || !alarms.find(active->alarm().id)) end_alarm();
             interrupted_alarm.reset();
         }
-        const Alarm *due = alarms.due(zone, *utc);
-        if (due && slide_switch.state()) active.emplace(*due, now());
+        if (check_schedule && slide_switch.state()) {
+            if (const Alarm *due = alarms.due(zone, *utc)) active.emplace(*due, now());
+        }
     }
 
     // All of this is stored before the motor starts, because its start could pull down the supply and
@@ -125,10 +135,11 @@ void Core::State::advance() {
     const bool time_moved =
         active && new_second && std::abs(active->round_start(now(), *utc) - saved_round_start) > 2;
     if (ring || time_moved) save_active_alarm();
-    if (new_second) {
+    if (check_schedule) {
         alarms.settle(zone, *utc);
-        settled_until = utc;
+        cached_next = alarms.next(zone, *utc);
     }
+    if (new_second) settled_until = utc;
 
     if (ring) start_ring(active->alarm().ring_seconds);
     if (active && active->is_over(now())) end_alarm();
@@ -286,6 +297,7 @@ std::expected<void, Refusal> Core::change_settings(const Settings &settings) {
     state_->advance();
     const auto result = state_->settings.change(settings);
     state_->zone = *TimeZone::parse(state_->settings.get().time_zone);
+    state_->cached_next.reset();
     state_->changed = true;
     report_activity();
     return result;
@@ -298,6 +310,7 @@ std::expected<int, Refusal> Core::put_alarm(const Alarm &alarm) {
     const Alarm *old = state_->alarms.find(alarm.id);
     const bool switched_off = old && old->enabled && !alarm.enabled;
     const auto id = state_->alarms.put(alarm, state_->zone, state_->ports.clock.utc());
+    if (id) state_->cached_next.reset();
     if (id && switched_off) state_->end_alarm(*id);
     state_->changed = true;
     report_activity();
@@ -307,7 +320,10 @@ std::expected<int, Refusal> Core::put_alarm(const Alarm &alarm) {
 std::expected<void, Refusal> Core::remove_alarm(int id) {
     state_->advance();
     const auto result = state_->alarms.remove(id);
-    if (result) state_->end_alarm(id);
+    if (result) {
+        state_->cached_next.reset();
+        state_->end_alarm(id);
+    }
     state_->changed = true;
     report_activity();
     return result;
@@ -342,7 +358,7 @@ bool Core::may_restart(bool automatic) {
     state_->advance();
     if (state_->bell.ringing() || state_->active || (automatic && state_->setup_ends)) return false;
     const auto utc = state_->ports.clock.utc();
-    const auto next = utc ? state_->alarms.next(state_->zone, *utc) : std::nullopt;
+    const auto next = utc ? state_->next_at(*utc) : std::nullopt;
     return !next || next->moment - *utc > kNoRestartBeforeAlarm;
 }
 
@@ -355,7 +371,7 @@ View Core::view() const {
     View view;
     if (const auto utc = s.ports.clock.utc()) {
         view.now = s.zone.local(*utc);
-        if (const auto next = s.alarms.next(s.zone, *utc)) {
+        if (const auto next = s.next_at(*utc)) {
             view.next_alarm = {s.zone.local(next->moment), next->alarm->name};
         }
     }

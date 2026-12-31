@@ -27,10 +27,12 @@ struct Client {
 
     std::vector<Notification> notifications;
     std::vector<std::pair<std::string, std::string>> networks;
+    std::uint32_t current = 0;
     Improv improv{{
         .notify = [this](Value value) { notifications.emplace_back(value, improv.read(value)); },
         .device_info = [] { return std::vector<std::string>{"netbell", "1.0", "ESP32-S3", "netbell-c0de"}; },
-        .connect = [this](const std::string &ssid, const std::string &password) {
+        .connect = [this](const std::string &ssid, const std::string &password, std::uint32_t attempt) {
+            current = attempt;
             networks.emplace_back(ssid, password);
         },
     }};
@@ -58,7 +60,7 @@ TEST_CASE_FIXTURE(Client, "Wi-Fi settings lead to a connection and to the addres
     CHECK(networks == std::vector<std::pair<std::string, std::string>>{{"MyWirelessAP", "mysecurepassword"}});
     CHECK(news() == std::vector<Notification>{{Value::Error, kNoError}, {Value::State, kProvisioning}});
 
-    improv.connected("192.168.0.7");
+    improv.connected(current, "192.168.0.7");
     CHECK(news() == std::vector<Notification>{{Value::State, kProvisioned},
                                               {Value::Result, packet(1, text("http://192.168.0.7"))}});
 }
@@ -66,7 +68,7 @@ TEST_CASE_FIXTURE(Client, "Wi-Fi settings lead to a connection and to the addres
 TEST_CASE_FIXTURE(Client, "after a failed connection, a client can try again") {
     improv.write(kWifiSettings);
     news();
-    improv.connected("");
+    improv.connected(current, "");
     CHECK(news() == std::vector<Notification>{{Value::State, kAuthorized}, {Value::Error, kUnableToConnect}});
 
     improv.write(packet(1, text("open network") + text("")));
@@ -97,6 +99,8 @@ TEST_CASE_FIXTURE(Client, "a damaged command does nothing, and the next one work
         kWifiSettings + "x",                                       // too long
         packet(1, ""),
         packet(1, text("only a name")),
+        packet(1, text(std::string("a\0b", 3)) + text("password")),
+        packet(1, text("name") + text(std::string("pass\0word", 9))),
         packet(1, text("") + text("password")),
         packet(1, text("name") + "\x20too short"),
         packet(1, text("name") + text("password") + "x"),
@@ -120,12 +124,29 @@ TEST_CASE_FIXTURE(Client, "commands that the clock does not offer are refused") 
     }
 }
 
+TEST_CASE_FIXTURE(Client, "a late connection result cannot finish a newer Wi-Fi request") {
+    improv.write(kWifiSettings);
+    const auto old = current;
+    SUBCASE("the same client retries") {}
+    SUBCASE("a different client arrives") { improv.reset(); }
+    improv.write(packet(1, text("other") + text("")));
+    news();
+    CHECK_FALSE(improv.connected(old, "192.168.0.7"));
+    CHECK_FALSE(improv.connected(old, ""));
+    CHECK(news().empty());
+    CHECK(improv.read(Value::State) == kProvisioning);
+    CHECK(improv.connected(current, "192.168.1.8"));
+    CHECK(improv.read(Value::Result) == packet(1, text("http://192.168.1.8")));
+    improv.write(kWifiSettings);
+    CHECK(improv.read(Value::Result).empty());
+}
+
 TEST_CASE_FIXTURE(Client, "the next client starts afresh") {
     improv.write(kWifiSettings);
     improv.write(kWifiSettings.substr(0, 5));
     improv.reset();
     news();
-    improv.connected("192.168.0.7");  // meant for the one before
+    improv.connected(current, "192.168.0.7");  // meant for the one before
     CHECK(news().empty());
     CHECK(improv.read(Value::State) == kAuthorized);
 

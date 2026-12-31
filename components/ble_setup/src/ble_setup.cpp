@@ -102,8 +102,9 @@ public:
           files_(files),
           improv_({.notify = [this](Improv::Value value) { ble_gatts_chr_updated(handle_of(value)); },
                    .device_info = [this] { return device_info(); },
-                   .connect = [this](const std::string &ssid,
-                                     const std::string &password) { connect_wifi(ssid, password); }}) {}
+                   .connect = [this](const auto &ssid, const auto &password, auto attempt) {
+                       connect_wifi(ssid, password, attempt);
+                   }}) {}
 
     const std::vector<ble_gatt_svc_def> &services() const { return services_; }
 
@@ -152,6 +153,7 @@ private:
 
     int improv_command(std::uint16_t connection, const std::string &piece) {
         return hand_over([this, connection, piece] {
+            if (improv_client_ != connection) improv_.reset();
             improv_client_ = connection;
             improv_.write(piece);
         });
@@ -351,10 +353,13 @@ private:
         });
     }
 
-    void connect_wifi(const std::string &ssid, const std::string &password) {
-        wifi_.connect(ssid, password, [this](const std::string &address) {
-            core_.post([success = !address.empty()](Core &core) { core.report_step(success); });
-            worker_.post([this, address] { improv_.connected(address); });
+    void connect_wifi(const std::string &ssid, const std::string &password, std::uint32_t attempt) {
+        wifi_.connect(ssid, password, [this, attempt](const std::string &address) {
+            worker_.post([this, attempt, address] {
+                if (improv_.connected(attempt, address)) {
+                    core_.post([success = !address.empty()](Core &core) { core.report_step(success); });
+                }
+            });
         });
     }
 

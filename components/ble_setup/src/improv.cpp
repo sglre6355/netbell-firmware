@@ -59,18 +59,18 @@ void Improv::run(Command command, std::string_view data) {
             const auto ssid = take_text(data);
             const auto password = take_text(data);
             const bool valid = ssid && password && data.empty() && !ssid->empty() && ssid->size() <= kMaxSsid &&
-                               password->size() <= kMaxPassword;
+                               password->size() <= kMaxPassword && !ssid->contains('\0') && !password->contains('\0');
             if (!valid) return set(Error::InvalidPacket);
             set(State::Provisioning);
-            return ports_.connect(*ssid, *password);
+            return ports_.connect(*ssid, *password, ++attempt_);
         }
         case Command::DeviceInfo: return answer(command, ports_.device_info());
         default: return set(Error::UnknownCommand);
     }
 }
 
-void Improv::connected(const std::string &address) {
-    if (read(Value::State)[0] != static_cast<char>(State::Provisioning)) return;  // that client has left
+bool Improv::connected(std::uint32_t attempt, const std::string &address) {
+    if (attempt != attempt_ || read(Value::State)[0] != static_cast<char>(State::Provisioning)) return false;
     if (address.empty()) {
         set(State::Authorized);
         set(Error::UnableToConnect);
@@ -78,6 +78,7 @@ void Improv::connected(const std::string &address) {
         set(State::Provisioned);
         answer(Command::WifiSettings, {"http://" + address});
     }
+    return true;
 }
 
 void Improv::reset() {
@@ -92,6 +93,7 @@ void Improv::set(State state) {
     {
         const std::lock_guard lock(mutex_);
         state_ = state;
+        if (state == State::Provisioning) result_.clear();
     }
     ports_.notify(Value::State);
 }

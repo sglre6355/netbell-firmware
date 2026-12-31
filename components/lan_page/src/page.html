@@ -10,6 +10,7 @@
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   body { max-width: 34rem; margin: 0 auto; padding: 0 1rem 5rem; font: 1rem/1.6 system-ui, sans-serif; }
+  #logout { float: right; }
   h1 { font-size: 1.4rem; }
   h2 { margin: 2rem 0 .5rem; font-size: 1.1rem; border-bottom: 1px solid var(--line); }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: .2rem 1rem; margin: 0 0 1rem; }
@@ -37,6 +38,7 @@
 </style>
 </head>
 <body>
+<button id="logout" hidden>ログアウト</button>
 <h1>netbell</h1>
 
 <form id="login" hidden>
@@ -174,9 +176,7 @@ const ask = (request, form) => send('/api', JSON.stringify(request), form);
 async function send(path, body, form) {
   const {code, text} = await post(path, body);
   if (code === 401) {
-    main.hidden = true;
-    $('editor').close();
-    $('login').hidden = false;
+    showLogin();
     throw new Error('ログインしてください。');
   }
   const answer = JSON.parse(text);
@@ -270,7 +270,7 @@ async function loadStatus() {
   ]);
   // An alarm changes by itself when it was due.
   const alarms = (from) => JSON.stringify([from?.next_alarm, from?.active_alarm]);
-  if (alarms(old) !== alarms(status)) await loadAlarms();
+  if (!old || alarms(old) !== alarms(status)) await loadAlarms();
 }
 
 $('ring').onclick = act(async () => {
@@ -516,6 +516,22 @@ function read(form) {
 
 // Start
 
+function showLogin() {
+  main.hidden = $('logout').hidden = true;
+  $('editor').close();
+  for (const form of [alarmForm, settingsForm, $('login')]) form.reset();
+  for (const id of ['status', 'alarms', 'files', 'diagnostics']) $(id).replaceChildren();
+  status = originalSettings = originalAlarm = undefined;
+  $('login').hidden = false;
+}
+
+$('logout').onclick = act(async () => {
+  const {code} = await post('/logout', '');
+  if (code !== 204) throw new Error('ログアウトできませんでした。');
+  showLogin();
+  say('このブラウザーからログアウトしました。');
+});
+
 async function logIn(password) {
   const {code} = await post('/login', password);
   if (code !== 204) throw new Error('パスワードが違います。');
@@ -526,7 +542,7 @@ async function start() {
   await loadStatus();
   await loadSettings();
   $('login').hidden = true;
-  main.hidden = false;
+  main.hidden = $('logout').hidden = false;
 }
 
 $('login').onsubmit = act(async () => {
@@ -535,7 +551,7 @@ $('login').onsubmit = act(async () => {
   await start();
 });
 
-start().catch(() => { $('login').hidden = false; });
+start().catch(showLogin);
 setInterval(() => {
   if (!main.hidden && !document.hidden) loadStatus().catch((error) => say(error.message));
 }, 3000);

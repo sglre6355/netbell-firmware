@@ -156,6 +156,8 @@ presses count, and the display shows what will happen while the button is held:
   IP address.
 - Asks for a password. Besides the settings, it offers a test ring and diagnostics: firmware
   version, result of the last update, uptime, last reset reason, Wi-Fi signal and MQTT state.
+- Logging out clears the cookie for this browser at this address. Changing the LAN password ends all
+  sessions, including those at other addresses.
 - Saves only the settings edited on the page. An empty password field keeps the current password. A
   separate checkbox clears the MQTT password.
 - Takes finished files for the face and the sound, and can bring back the default face. It does not

@@ -32,6 +32,7 @@ private:
     // In the task of the server
     esp_err_t send_page(httpd_req_t *request);
     esp_err_t log_in(httpd_req_t *request);
+    esp_err_t log_out(httpd_req_t *request);
     esp_err_t carry_out(httpd_req_t *request);
     template <FileKind kKind>
     esp_err_t take_file(httpd_req_t *request);

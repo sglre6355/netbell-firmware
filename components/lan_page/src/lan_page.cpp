@@ -87,6 +87,7 @@ LanPage::LanPage(CoreTask &core, FileStore &files)
     ESP_ERROR_CHECK(httpd_start(&server_, &config));
     add_path<&LanPage::send_page>(server_, HTTP_GET, "/", this);
     add_path<&LanPage::log_in>(server_, HTTP_POST, "/login", this);
+    add_path<&LanPage::log_out>(server_, HTTP_POST, "/logout", this);
     add_path<&LanPage::carry_out>(server_, HTTP_POST, "/api", this);
     add_path<&LanPage::take_file<FileKind::Face>>(server_, HTTP_POST, "/face", this);
     add_path<&LanPage::take_file<FileKind::Sound>>(server_, HTTP_POST, "/sound", this);
@@ -127,8 +128,14 @@ esp_err_t LanPage::log_in(httpd_req_t *request) {
         vTaskDelay(pdMS_TO_TICKS(kWrongPasswordDelayMs));
         return send_status(request, "403 Forbidden");
     }
-    const std::string cookie = "session=" + session_ + "; HttpOnly; SameSite=Strict";
+    const std::string cookie = "session=" + session_ + "; Path=/; HttpOnly; SameSite=Strict";
     httpd_resp_set_hdr(request, "Set-Cookie", cookie.c_str());
+    return send_status(request, HTTPD_204);
+}
+
+// The cookie is shared by tabs at this address. Other browsers keep their own login.
+esp_err_t LanPage::log_out(httpd_req_t *request) {
+    httpd_resp_set_hdr(request, "Set-Cookie", "session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");
     return send_status(request, HTTPD_204);
 }
 
@@ -137,6 +144,7 @@ esp_err_t LanPage::carry_out(httpd_req_t *request) {
     if (!body) return ESP_FAIL;
     renew_session();
     if (!has_session(request)) return send_status(request, "401 Unauthorized");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
     const std::string result = core_.ask([&](Core &core) { return answer(core, *body); });
     httpd_resp_set_type(request, "application/json");
     return httpd_resp_send(request, result.data(), static_cast<ssize_t>(result.size()));

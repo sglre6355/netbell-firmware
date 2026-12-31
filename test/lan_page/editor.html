@@ -17,6 +17,7 @@ const settings = {identifier: '1234', time_zone: 'JST-9', mqtt_port: 8883, volum
 
 function clock() {
   window.fetch = async (path, {body}) => {
+    if (path === '/logout' || path === '/login') return new Response(null, {status: 204});
     if (path !== '/api') throw new Error(path);
     return new Response(JSON.stringify(parent.handle(JSON.parse(body))));
   };
@@ -126,6 +127,13 @@ async function test() {
   alarms = Array.from({length: 50}, (_, i) => ({id: i + 1, schedule: 'once', hour: 7, minute: 0}));
   await frame.contentWindow.loadAlarms();
   await check('at capacity', () => find('#add').disabled);
+  settingsForm.mqtt_password.value = 'not saved';
+  click('#logout');
+  await check('return to login', () => !find('#login').hidden && find('main').hidden && find('#logout').hidden);
+  await check('clear private fields', () => !find('li') && settingsForm.mqtt_password.value === '');
+  find('#login').password.value = 'another session';
+  find('#login').requestSubmit();
+  await check('login again', () => !find('main').hidden && !find('#logout').hidden && find('li'));
 }
 
 test().then(() => { results.textContent += '\nDONE'; })

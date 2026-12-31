@@ -19,6 +19,7 @@
   li { display: flex; align-items: center; gap: 1rem; border-bottom: 1px solid var(--line); }
   li button { flex: 1; min-width: 0; padding: .5rem 0; border: 0; background: none; color: inherit; text-align: left; }
   li strong { margin-right: .5rem; font-size: 1.6rem; font-weight: 500; }
+  li button { overflow-wrap: anywhere; }
   li small { display: block; opacity: .7; overflow-wrap: anywhere; }
   li.off button { opacity: .5; }
   label, fieldset { display: block; margin: 0 0 .8rem; }
@@ -30,6 +31,7 @@
   button { padding: .4rem 1rem; }
   .days label { display: inline-block; margin: 0 .4rem 0 0; }
   dialog { width: min(32rem, 100vw - 1rem); max-height: 95vh; border: 1px solid var(--line); border-radius: .8rem; }
+  #editor-error { color: var(--accent); }
   #message { position: fixed; bottom: 0; left: 0; right: 0; margin: 0; padding: .8rem 1rem; text-align: center;
              background: var(--accent); color: Canvas; }
 </style>
@@ -52,7 +54,7 @@
   </section>
 
   <section>
-    <h2>アラーム</h2>
+    <h2>アラーム <small id="count"></small></h2>
     <ul id="alarms"></ul>
     <button id="add">アラームを追加</button>
   </section>
@@ -97,8 +99,10 @@
   </section>
 </main>
 
-<dialog id="editor">
+<dialog id="editor" aria-labelledby="editor-title">
   <form>
+    <h2 id="editor-title"></h2>
+    <label><input name="enabled" type="checkbox" checked> 有効</label>
     <label>時刻 <input name="time" type="time" required></label>
     <label>名前 <input name="name" maxlength="32"></label>
     <label>繰り返し
@@ -118,6 +122,7 @@
     <label>スヌーズの長さ(1〜30分)
       <input name="snooze_minutes" type="number" required min="1" max="30" value="5"></label>
     <label>スヌーズの回数(1〜10回) <input name="snoozes" type="number" required min="1" max="10" value="3"></label>
+    <p id="editor-error" role="alert" hidden></p>
     <button>保存</button>
     <button type="button" id="cancel">キャンセル</button>
     <button type="button" id="delete">削除</button>
@@ -304,6 +309,8 @@ $('stop-sound').onclick = act(() => ask({op: 'stop_sound'}));
 
 async function loadAlarms() {
   const {alarms} = await ask({op: 'get_alarms'});
+  $('count').textContent = `(${alarms.length}/50)`;
+  $('add').disabled = alarms.length >= 50;
   alarms.sort((a, b) => a.hour - b.hour || a.minute - b.minute);
   $('alarms').replaceChildren(...alarms.map((alarm) => {
     const item = document.createElement('li');
@@ -312,13 +319,18 @@ async function loadAlarms() {
     const enabled = document.createElement('input');
     enabled.type = 'checkbox';
     enabled.checked = alarm.enabled;
-    enabled.ariaLabel = '有効';
+    enabled.ariaLabel = `${timeText(alarm.hour, alarm.minute)} ${alarm.name} 有効`;
     enabled.onchange = act(async () => {
+      enabled.disabled = true;
       try {
         await ask({op: 'put_alarm', alarm: {id: alarm.id, enabled: enabled.checked}}, alarmForm);
+      } catch (error) {
+        enabled.checked = alarm.enabled;
+        throw error;
       } finally {
-        await loadAlarms();
+        enabled.disabled = false;
       }
+      await loadAlarms();
     });
 
     const button = document.createElement('button');
@@ -355,6 +367,8 @@ let editedId;  // undefined for a new alarm
 function edit(alarm) {
   alarmForm.reset();
   editedId = alarm?.id;
+  $('editor-title').textContent = alarm ? 'アラームの編集' : 'アラームの追加';
+  $('editor-error').hidden = true;
   if (alarm) {
     fill(alarmForm, alarm);
     alarmForm.time.value = timeText(alarm.hour, alarm.minute).padStart(5, '0');
@@ -363,25 +377,50 @@ function edit(alarm) {
   $('delete').hidden = !alarm;
   showScheduleFields();
   $('editor').showModal();
+  $('editor').scrollTop = 0;
 }
 
 $('add').onclick = () => edit();
 $('cancel').onclick = () => $('editor').close();
-$('delete').onclick = act(async () => {
-  await ask({op: 'delete_alarm', id: editedId});
-  $('editor').close();
+// Keep errors inside the modal, and only allow one save or deletion at a time.
+let savingAlarm = false;
+$('editor').oncancel = (event) => {
+  if (savingAlarm) event.preventDefault();
+};
+const changeAlarm = (request) => act(async () => {
+  if (savingAlarm) return;
+  const command = request();
+  if (!command) return;
+  const buttons = alarmForm.querySelectorAll('button');
+  savingAlarm = true;
+  for (const button of buttons) button.disabled = true;
+  $('editor-error').hidden = true;
+  try {
+    await ask(command, alarmForm);
+    $('editor').close();
+  } catch (error) {
+    if (!$('editor').open) throw error;  // login expired
+    $('editor-error').textContent = error.message;
+    $('editor-error').hidden = false;
+    $('editor-error').scrollIntoView({block: 'nearest'});
+    return;
+  } finally {
+    savingAlarm = false;
+    for (const button of buttons) button.disabled = false;
+  }
   await loadAlarms();
 });
 
-alarmForm.onsubmit = act(async () => {
+$('delete').onclick = changeAlarm(() => {
+  if (confirm('このアラームを削除しますか？')) return {op: 'delete_alarm', id: editedId};
+});
+
+alarmForm.onsubmit = changeAlarm(() => {
   const {time, ...alarm} = read(alarmForm);
   [alarm.hour, alarm.minute] = time.split(':').map(Number);
   alarm.weekdays = [...alarmForm.weekdays].filter((box) => box.checked).map((box) => Number(box.value));
   alarm.id = editedId;
-  alarm.enabled = true;
-  await ask({op: 'put_alarm', alarm}, alarmForm);
-  $('editor').close();
-  await loadAlarms();
+  return {op: 'put_alarm', alarm};
 });
 
 // Settings

@@ -47,3 +47,7 @@ cmake -G Ninja -S test -B build-test
 cmake --build build-test
 ctest --test-dir build-test
 ```
+
+To test the LAN editor, run `python3 -m http.server --bind 127.0.0.1` at the repository root, then
+open [the browser test](http://127.0.0.1:8000/test/lan_page/editor.html). It runs the embedded page
+against a simulated clock. The last line should say `DONE`.

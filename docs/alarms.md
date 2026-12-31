@@ -1,6 +1,9 @@
 # Alarms
 
-The clock holds up to 50 alarms. Each one has these fields:
+The clock holds up to 50 alarms. The LAN editor shows how many slots are in use. Editing a disabled
+alarm leaves it disabled unless you check the box to enable it.
+
+## Alarm fields
 
 | Field | Values | Default |
 |---|---|---|

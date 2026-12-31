@@ -1,0 +1,99 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>netbell LAN editor tests</title>
+<pre id="results">Running…</pre>
+<iframe title="LAN page" width="375" height="720"></iframe>
+<script>
+'use strict';
+
+// Serve the repository on localhost and open this file. The iframe uses the real page with
+// an in-memory clock, so a test can never ring the bell or change a saved alarm.
+const results = document.getElementById('results');
+const frame = document.querySelector('iframe');
+const requests = [];
+let alarms = [];
+let rejectSave = false;
+
+function clock() {
+  window.fetch = async (path, {body}) => {
+    if (path !== '/api') throw new Error(path);
+    return new Response(JSON.stringify(parent.handle(JSON.parse(body))));
+  };
+  window.confirm = () => false;
+}
+
+function handle(command) {
+  requests.push(command);
+  switch (command.op) {
+    case 'get_status':
+      return {ok: true, status: {active_alarm: null, uptime: 10, playing_sound: true,
+        setup_mode: true, update_progress: 35, mqtt: 'off', switch: true}};
+    case 'get_settings':
+      return {ok: true, settings: {identifier: '1234', time_zone: 'JST-9', mqtt_port: 8883}};
+    case 'get_alarms':
+      return {ok: true, alarms};
+    case 'put_alarm':
+      if (rejectSave) return {ok: false, error: 'storage'};
+      alarms = [{...alarms[0], ...command.alarm, id: 1}];
+      return {ok: true, id: 1};
+    case 'delete_alarm':
+      alarms = [];
+      return {ok: true};
+    default:
+      throw new Error(command.op);
+  }
+}
+
+async function check(name, condition) {
+  for (let i = 0; i < 100; ++i) {
+    if (condition()) {
+      results.textContent += '\nPASS ' + name;
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  throw new Error(name);
+}
+
+async function test() {
+  const page = await (await fetch('../../components/lan_page/src/page.html')).text();
+  const ready = new Promise(resolve => { frame.onload = resolve; });
+  frame.srcdoc = page.replace('<script>', () => '<script>(' + clock + ')();<\/script><script>');
+  await ready;
+  const find = selector => frame.contentDocument.querySelector(selector);
+  const click = selector => find(selector).click();
+  const form = find('#editor form');
+  await check('initial load', () => !find('main').hidden);
+  await check('live status', () => find('#status').textContent.includes('35%') &&
+    find('#status').textContent.includes('設定モード') && find('#files').textContent.includes('再生中'));
+  click('#add');
+  await check('new alarms start enabled', () => form.enabled.checked);
+  form.time.value = '07:05';
+  form.elements.name.value = '<b>朝</b>';
+  form.enabled.checked = false;
+  form.requestSubmit();
+  form.requestSubmit();
+  await check('save once', () => find('li.off') && requests.filter(r => r.op === 'put_alarm').length === 1);
+  await check('literal alarm name', () => find('li').textContent.includes('<b>朝</b>') && !find('li b'));
+  click('li button');
+  await check('keep disabled', () => !form.enabled.checked);
+  rejectSave = true;
+  form.requestSubmit();
+  await check('error visible in dialog', () => find('#editor').open && !find('#editor-error').hidden);
+  rejectSave = false;
+  form.requestSubmit();
+  await check('retry', () => !find('#editor').open && !alarms[0].enabled);
+  click('li button');
+  click('#delete');
+  await check('cancel deletion', () => find('#editor').open && alarms.length === 1);
+  frame.contentWindow.confirm = () => true;
+  click('#delete');
+  await check('delete', () => !find('li') && find('#count').textContent === '(0/50)');
+  alarms = Array.from({length: 50}, (_, i) => ({id: i + 1, schedule: 'once', hour: 7, minute: 0}));
+  await frame.contentWindow.loadAlarms();
+  await check('at capacity', () => find('#add').disabled);
+}
+
+test().then(() => { results.textContent += '\nDONE'; })
+      .catch(error => { results.textContent += '\nFAIL ' + error; });
+</script>

@@ -1,5 +1,6 @@
 #include "alarm_book.h"
 
+#include <algorithm>
 #include <string>
 
 #include "alarm_rules.h"
@@ -8,10 +9,17 @@ namespace netbell {
 namespace {
 
 constexpr Seconds kLatest = 5 * 60;  // an alarm goes off at most this long after it was due
+constexpr Seconds kMaxAhead = 3 * 24 * 60 * 60;
 
 std::string key(int id) { return "alarm" + std::to_string(id); }
 
 }  // namespace
+
+std::optional<Seconds> AlarmBook::Entry::settled_at(std::optional<Seconds> now) const {
+    // Keep the history until the time is known, then discard it if the clock was too far ahead.
+    if (now && settled > *now + kMaxAhead) return std::nullopt;
+    return settled;
+}
 
 AlarmBook::AlarmBook(Storage &storage) : storage_(storage) {
     for (int id = 1; id <= kMaxAlarms; ++id) {
@@ -46,22 +54,26 @@ std::expected<int, Refusal> AlarmBook::put(Alarm alarm, const TimeZone &zone, st
         return std::unexpected(Refusal{"id"});
     }
 
+    const Alarm *old = find(alarm.id);
+    const bool same_time = old && old->enabled && alarm.enabled && old->schedule == alarm.schedule &&
+                           old->hour == alarm.hour && old->minute == alarm.minute;
     if (alarm.schedule != Schedule::Date) alarm.date.reset();
+    if (alarm.schedule == Schedule::Once && same_time) alarm.date = old->date;
     if (alarm.schedule != Schedule::Weekdays) {
         alarm.weekdays = 0;
         alarm.paused_until.reset();
     }
     std::optional<Seconds> settled;
     if (now) {
-        if (alarm.schedule == Schedule::Once && alarm.enabled) alarm.date = next_day(alarm, zone, *now);
+        if (alarm.schedule == Schedule::Once && alarm.enabled && !alarm.date) alarm.date = next_day(alarm, zone, *now);
         settled = last_due(alarm, zone, *now);
         if (alarm.schedule == Schedule::Date && alarm.enabled && settled) {
             return std::unexpected(Refusal{"date"});  // it is over already
         }
     }
-    const auto old = entries_.find(alarm.id);
-    if (alarm.schedule == Schedule::Weekdays && old != entries_.end() && old->second.settled > now) {
-        settled = old->second.settled;  // the time was set back, or it is unknown, which compares as less
+    if (alarm.schedule == Schedule::Weekdays && same_time && old->weekdays == alarm.weekdays) {
+        // An edit during a clock correction or a power cut must not forget earlier rings.
+        settled = std::max(settled, entries_.at(alarm.id).settled_at(now));
     }
 
     const Entry entry{alarm, settled};
@@ -82,7 +94,7 @@ const Alarm *AlarmBook::due(const TimeZone &zone, Seconds now) const {
     for (const auto &[id, entry] : entries_) {
         if (!entry.alarm.enabled) continue;
         const auto moment = last_due(entry.alarm, zone, now);
-        if (!moment || moment == entry.settled || *moment < latest_moment) continue;
+        if (!moment || moment <= entry.settled_at(now) || *moment < latest_moment) continue;
         latest = &entry.alarm;
         latest_moment = *moment;
     }
@@ -100,14 +112,17 @@ void AlarmBook::settle(const TimeZone &zone, Seconds now) {
             continue;
         }
         const auto moment = last_due(alarm, zone, now);
-        if (!moment || moment == entry.settled) continue;
-        if (alarm.schedule != Schedule::Weekdays) {
+        auto settled = entry.settled_at(now);
+        if (alarm.schedule == Schedule::Weekdays) {
+            if (moment && *moment >= now - kLatest) settled = std::max(settled, moment);
+        } else if (moment && moment > settled) {
             alarm.enabled = false;
             if (alarm.schedule == Schedule::Once) alarm.date.reset();
-        } else if (*moment < now - kLatest) {
-            continue;  // too old to go off, so there is nothing to remember
+            settled = moment;
         }
-        entry.settled = moment;
+        if (settled == entry.settled) continue;
+        // Forget a bad timestamp in storage too, before the clock can catch up with it.
+        entry.settled = settled;
         store(entry);
     }
 }
@@ -116,8 +131,8 @@ std::optional<AlarmBook::Next> AlarmBook::next(const TimeZone &zone, Seconds now
     std::optional<Next> next;
     for (const auto &[id, entry] : entries_) {
         if (!entry.alarm.enabled) continue;
-        auto moment = next_due(entry.alarm, zone, now);
-        if (moment && moment == entry.settled) moment = next_due(entry.alarm, zone, *moment);
+        const Seconds after = std::max(now, entry.settled_at(now).value_or(now));
+        const auto moment = next_due(entry.alarm, zone, after);
         if (moment && (!next || *moment < next->moment)) next = {*moment, &entry.alarm};
     }
     return next;

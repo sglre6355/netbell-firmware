@@ -41,6 +41,8 @@ private:
     struct Entry {
         Alarm alarm;
         std::optional<Seconds> settled;  // the last moment that must not go off (again)
+
+        std::optional<Seconds> settled_at(std::optional<Seconds> now) const;
     };
 
     bool store(const Entry &entry);

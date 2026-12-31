@@ -626,6 +626,112 @@ TEST_CASE("an alarm goes off only once for each time it is due, even if the cloc
     CHECK(sim.rings() == Rings{{"07:00:00", 5}});
 }
 
+TEST_CASE("a multi-day correction cannot replay a weekday alarm or hide the next real one") {
+    Simulation sim;
+    const int id = sim.add(Simulation::on_weekdays(7, 0));
+    for (const auto day : {"2026-12-28", "2026-12-29"}) {
+        sim.set_time(std::string(day) + " 07:00:00");
+        REQUIRE(sim.motor.running);
+        sim.core->stop();
+    }
+    sim.set_time("2026-12-28 06:59:00");
+    sim.restart();
+    const auto next = sim.core->view().next_alarm;
+    REQUIRE(next);
+    CHECK(next->when.tm_mday == 30);
+    CHECK(sim.core->may_restart(true));
+    sim.run(60);
+    CHECK_FALSE(sim.motor.running);
+
+    SUBCASE("the following day is already settled too") {
+        sim.set_time("2026-12-29 07:00:00");
+        CHECK_FALSE(sim.motor.running);
+        sim.set_time("2026-12-30 07:00:00");
+        CHECK(sim.motor.running);
+    }
+    SUBCASE("a new time starts a new schedule") {
+        auto alarm = sim.alarm(id);
+        alarm.minute = 1;
+        sim.add(alarm);
+        sim.run(60);
+        CHECK(sim.motor.running);
+    }
+}
+
+TEST_CASE("a year on a fast clock cannot silence a daily alarm after the time is corrected") {
+    enum class Action { Ring, Add, Edit };
+    for (const auto action : {Action::Ring, Action::Add, Action::Edit}) {
+        for (const bool restart : {false, true}) {
+            CAPTURE(action);
+            CAPTURE(restart);
+            Simulation sim("2026-12-28 06:50:00");
+            const auto correct_time = sim.clock.utc_ms;
+            Alarm alarm = Simulation::on_weekdays(7, 0);
+            if (action == Action::Ring) sim.add(alarm);
+            if (action == Action::Edit) alarm.id = sim.add(Simulation::on_weekdays(8, 0));
+            sim.set_time("2027-12-28 07:00:00");
+            if (action == Action::Ring) {
+                REQUIRE(sim.motor.running);
+                sim.core->stop();
+            } else {
+                sim.add(alarm);
+            }
+            sim.clock.utc_ms = correct_time;  // a read before the first tick after the correction
+            REQUIRE(sim.core->view().next_alarm);
+            CHECK(sim.core->view().next_alarm->when.tm_year == 126);
+            sim.set_time("2026-12-28 06:50:00");
+            if (restart) sim.restart();
+            CHECK_FALSE(sim.core->may_restart(true));
+            for (int day = 28; day <= 31; ++day) {
+                const auto next = sim.core->view().next_alarm;
+                REQUIRE(next);
+                CHECK(next->when.tm_year == 126);
+                CHECK(next->when.tm_mday == day);
+                sim.set_time("2026-12-" + std::to_string(day) + " 07:00:00");
+                REQUIRE(sim.motor.running);
+                sim.core->stop();
+            }
+        }
+    }
+}
+
+TEST_CASE("a weekday alarm remembers at most three days ahead, even across a restart") {
+    Simulation sim;
+    sim.add(Simulation::on_weekdays(7, 0, kMonday));
+    sim.set_time("2027-01-04 07:00:00");
+    REQUIRE(sim.motor.running);
+    sim.core->stop();
+    SUBCASE("exactly three days still protects against a repeat") {
+        sim.set_time("2027-01-01 07:00:00");
+        sim.restart();
+        sim.set_time("2027-01-04 07:00:00");
+        CHECK_FALSE(sim.motor.running);
+    }
+    SUBCASE("a discarded occurrence stays forgotten as the date approaches") {
+        sim.set_time("2027-01-01 06:59:59");
+        sim.restart();  // now less than three days away
+        sim.set_time("2027-01-04 07:00:00");
+        CHECK(sim.motor.running);
+    }
+    SUBCASE("the first correct time after power returns is already in the catch-up window") {
+        sim.cut_power();
+        sim.set_time("2026-12-28 07:03:00");
+        CHECK(sim.motor.running);
+    }
+}
+
+TEST_CASE("editing a once alarm before time sync keeps its original date") {
+    Simulation sim;
+    const int id = sim.add(Simulation::at(7, 0));
+    sim.cut_power();
+    auto alarm = sim.alarm(id);
+    alarm.name = "起床";
+    sim.add(alarm);
+    CHECK(sim.alarm(id).date == Date{2026, 12, 28});
+    sim.set_time("2026-12-28 07:02:00");
+    CHECK(sim.core->view().active_alarm == "起床");
+}
+
 TEST_CASE("a change of the clock moves neither the rings of an active alarm nor its snooze") {
     Simulation sim;
     sim.add(Simulation::at(7, 0));

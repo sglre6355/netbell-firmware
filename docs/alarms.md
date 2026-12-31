@@ -17,7 +17,7 @@ The clock holds up to 50 alarms. Each one has these fields:
 | Snoozes allowed | 1 to 10 | 3 |
 
 - "Once" means the next time the clock shows that hour and minute. Work out the date when the alarm
-  is set or switched on, and store it. Otherwise a missed alarm goes off a day later.
+  is set or switched on, and store it. Editing just the name or ring options keeps that date.
 - An alarm set for once or for one date turns itself off after it was due.
 - A paused alarm skips every day before the given date, then carries on by itself.
 
@@ -40,7 +40,10 @@ snooze ends.
 
 - Only one alarm is active at a time. When another falls due, it replaces the active one and its
   snooze.
-- An alarm goes off only once for each time it is due, even if SNTP moves the clock.
+- After a backward clock correction, a weekday alarm skips occurrences it has already handled, even
+  after a restart. If the last occurrence it remembers is more than 3 days ahead of the corrected
+  time, the clock forgets it. An alarm may then ring twice, but a clock that was far ahead cannot
+  silence it for weeks. Changing its time or weekdays starts a fresh schedule.
 - **A restart or a short power cut does not lose an alarm.** Once the clock knows the time again, an
   active alarm or snooze carries on, and a ring that was due in the last 5 minutes is made up for. A
   ring that was cut off counts as done, so a clock that crashes while ringing does not repeat it

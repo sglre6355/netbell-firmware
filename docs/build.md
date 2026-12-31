@@ -48,8 +48,9 @@ cmake --build build-test
 ctest --test-dir build-test
 ```
 
-The driver tests use the Wi-Fi implementation with simulated ESP-IDF events and timers. They can
-deliver an old timeout after a new connection attempt has begun.
+The driver tests run the Wi-Fi and motor implementations with simulated ESP-IDF events, timers and
+PWM output. They check the motor startup and cutoff, and can deliver a late timeout after a new ring
+or connection attempt has begun.
 
 The LAN page tests use a simulated clock. Run `python3 test/lan_page/run.py` with Firefox installed.
 It starts a server on the loopback interface and uses a temporary browser profile. To include this

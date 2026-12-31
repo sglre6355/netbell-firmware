@@ -66,12 +66,13 @@ public:
             if (count == -ESP_ERR_HTTP_EAGAIN) return ++silent_loads_ < kMaxSilentLoads;
             if (count <= 0) {
                 complete_ = count == 0 && esp_http_client_is_complete_data_received(client_) &&
-                            (!size_ || written_ == size_);
+                            (!size_ || std::cmp_equal(written_, size_));
                 return false;
             }
             silent_loads_ = 0;
         }
-        if (static_cast<std::size_t>(count) > slot_->size - written_ || esp_ota_write(handle_, buffer_.get(), count) != ESP_OK) return false;
+        if (static_cast<std::size_t>(count) > slot_->size - written_ ||
+            esp_ota_write(handle_, buffer_.get(), count) != ESP_OK) return false;
         written_ += count;
         return true;
     }
@@ -79,7 +80,11 @@ public:
     int percent() const { return size_ ? static_cast<int>(100LL * written_ / size_) : 0; }
 
     const esp_partition_t *finish() {
-        if (!complete_) return nullptr;
+        if (!complete_) {
+            // End even an interrupted write before another task can take the slot for BLE.
+            if (std::exchange(writing_, false)) esp_ota_abort(handle_);
+            return nullptr;
+        }
         // A pending alarm can postpone the restart for hours. Release the TLS connection first.
         esp_http_client_cleanup(std::exchange(client_, nullptr));
         buffer_.reset();

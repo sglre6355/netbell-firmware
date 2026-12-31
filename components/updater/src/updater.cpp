@@ -94,16 +94,25 @@ void Updater::setup_service_started() {
 void Updater::update(const View &view) {
     {
         const std::lock_guard lock(mutex_);
-        if (url_ == view.settings.update_url && has_wifi_ == view.wifi.connected) return;
-        url_ = view.settings.update_url;
+        if (source_.url != view.settings.update_url) {
+            source_.url = view.settings.update_url;
+            ++source_.revision;
+        } else if (has_wifi_ == view.wifi.connected) {
+            return;
+        }
         has_wifi_ = view.wifi.connected;
     }
     wake_task();
 }
 
-std::string Updater::url_if_online() {
+Updater::Source Updater::source_if_online() {
     const std::lock_guard lock(mutex_);
-    return has_wifi_ ? url_ : "";
+    return has_wifi_ ? source_ : Source{};
+}
+
+bool Updater::still_current(const Source &source) {
+    const std::lock_guard lock(mutex_);
+    return source.revision == source_.revision;
 }
 
 void Updater::wake_task() { xTaskNotifyGive(static_cast<TaskHandle_t>(task_)); }
@@ -113,13 +122,13 @@ void Updater::wait(int seconds) { ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(seconds
 void Updater::run() {
     if (trial_) try_out_running_image();
 
-    std::string last_url;
+    std::uint32_t last_revision = 0;
     std::int64_t next_look = 0;
     while (true) {
-        const std::string url = url_if_online();
-        if (!url.empty() && (url != last_url || esp_timer_get_time() >= next_look)) {
-            const bool answered = look_for_update(url);
-            last_url = url;
+        const Source source = source_if_online();
+        if (!source.url.empty() && (source.revision != last_revision || esp_timer_get_time() >= next_look)) {
+            const bool answered = look_for_update(source);
+            last_revision = source.revision;
             next_look = esp_timer_get_time() + (answered ? kDay : kRetry);
         }
         wait(60);
@@ -141,8 +150,8 @@ void Updater::try_out_running_image() {
 
 bool Updater::has_proof() {
     if (trial_ == UpdatePath::Ble) return setup_service_started_;
-    const std::string url = url_if_online();
-    return !url.empty() && RemoteImage(url).version();
+    const Source source = source_if_online();
+    return !source.url.empty() && RemoteImage(source.url).version() && still_current(source);
 }
 
 // Every second during a trial. The updater's own task could not do this, because it may be waiting for a
@@ -156,24 +165,26 @@ void Updater::limit_trial() {
 
 // --- Automatic updates ---
 
-bool Updater::look_for_update(const std::string &url) {
-    RemoteImage image(url);
+bool Updater::look_for_update(const Source &source) {
+    RemoteImage image(source.url);
     const auto version = image.version();
-    if (!version) return false;
+    if (!version || !still_current(source)) return false;
     if (*version == running_version() || log_->has_failed(*version)) return true;
     if (slot_is_taken_.exchange(true)) return false;
-    install(image, *version);
+    install(image, *version, source);
     slot_is_taken_ = false;
     return true;
 }
 
 // Returns only if it does not work.
-void Updater::install(RemoteImage &image, const std::string &version) {
+void Updater::install(RemoteImage &image, const std::string &version, const Source &source) {
     ESP_LOGI(TAG, "installing %s", version.c_str());
-    do {
+    while (still_current(source)) {
         report_progress(image.percent());
-    } while (image.load());
+        if (!image.load()) break;
+    }
     const auto *slot = image.finish();
+    if (!still_current(source)) return report_result("更新用アドレスの変更により更新を中止しました");
     if (!slot || !log_->begin_trial(UpdatePath::Wifi, version,
                                     [slot] { return esp_ota_set_boot_partition(slot) == ESP_OK; })) {
         return report_result(version + "をインストールできませんでした");

@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -41,20 +42,25 @@ public:
 
 private:
     struct IncomingImage;
+    struct Source {
+        std::string url;
+        std::uint32_t revision = 0;  // also changes if the same URL is disabled and enabled again
+    };
 
     // Waiting for a server takes time, so this has its own task.
     [[noreturn]] void run();
     void try_out_running_image();
     bool has_proof();
     void limit_trial();
-    bool look_for_update(const std::string &url);  // false if there is no answer
-    void install(RemoteImage &image, const std::string &version);
+    bool look_for_update(const Source &source);  // false if there is no answer
+    void install(RemoteImage &image, const std::string &version, const Source &source);
     void install_incoming_image();
     [[noreturn]] void restart_when_allowed(bool automatic);
 
     void wake_task();
     void wait(int seconds);  // or until someone wakes the task
-    std::string url_if_online();
+    Source source_if_online();
+    bool still_current(const Source &source);
 
     void discard_image(const std::string &reason);
     void report_progress(std::optional<int> percent);
@@ -75,7 +81,7 @@ private:
     std::unique_ptr<IncomingImage> image_;
 
     std::mutex mutex_;  // for the rest
-    std::string url_;
+    Source source_;
     bool has_wifi_ = false;
 };
 

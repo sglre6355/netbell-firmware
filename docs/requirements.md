@@ -174,6 +174,8 @@ presses count, and the display shows what will happen while the button is held:
   of 20 seconds), try again in an hour. During the five-minute trial the clock retries sooner.
 - Once the version check succeeds, give up on a stalled download after five consecutive 20-second
   read timeouts. Receiving more data resets the count.
+- Changing or clearing the update address during a download cancels it before boot selection. Check
+  a newly set address as soon as possible, even when re-enabling the same address.
 - **A bad update must undo itself**, because the USB port is out of reach once the clock is
   assembled. A new image has 5 minutes to show that it can take the next update: it must reach the
   update address or, after an update over BLE, start the setup service again. If it does not, or if

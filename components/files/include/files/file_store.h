@@ -77,6 +77,7 @@ private:
     bool claim();
     void release();
     std::shared_ptr<const Face> load_face() const;
+    std::shared_ptr<const SoundFile> load_sound();  // with mutex_ held
     std::shared_ptr<const Face> default_face() const;
     void set_face(const std::string &name);
     void set_has_sound(bool has_sound);
@@ -91,10 +92,10 @@ private:
     FileStatus status_;
     Listener listener_;
     std::shared_ptr<const Face> face_;  // empty until someone needs it
+    std::weak_ptr<const SoundFile> sound_;  // shares one copy during playback and replacement
 };
 
-// A file that arrives in pieces. If it does not get complete, the end of this object brings back the old
-// face. An old sound is lost.
+// A file that arrives in pieces. An unfinished upload restores the previous file on destruction.
 class FileStore::Upload {
 public:
     ~Upload();
@@ -118,6 +119,7 @@ private:
     std::size_t written_ = 0;  // the end of what was written so far
     std::size_t erased_ = 0;
     std::shared_ptr<const Face> old_face_;  // once writing has started
+    std::shared_ptr<const SoundFile> old_sound_;
     bool is_over_ = false;                  // complete or refused
     bool is_complete_ = false;
 };

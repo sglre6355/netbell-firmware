@@ -64,13 +64,12 @@ private:
 };
 
 // The first sector comes last, as in an upload.
-void write_file(Flash &flash, FileKind kind, std::span<const std::uint8_t> file) {
+bool write_file(Flash &flash, FileKind kind, std::span<const std::uint8_t> file) {
     const std::size_t offset = part_of(kind).offset;
     const auto start = file.first(std::min(file.size(), kSectorSize));
     const auto rest = file.subspan(start.size());
-    if (flash.erase(offset, whole_sectors(file.size())) && (rest.empty() || flash.write(offset + kSectorSize, rest))) {
-        flash.write(offset, start);
-    }
+    return flash.erase(offset, whole_sectors(file.size())) &&
+           (rest.empty() || flash.write(offset + kSectorSize, rest)) && flash.write(offset, start);
 }
 
 Bytes read_all(const Source &source) {
@@ -134,11 +133,17 @@ std::shared_ptr<const Face> FileStore::default_face() const {
 
 std::shared_ptr<const SoundFile> FileStore::sound() {
     const std::lock_guard lock(mutex_);
-    if (!status_.has_sound) return nullptr;
+    return status_.has_sound ? load_sound() : nullptr;
+}
+
+std::shared_ptr<const SoundFile> FileStore::load_sound() {
+    if (auto sound = sound_.lock()) return sound;
     Bytes file = read_all(stored_file(flash_, FileKind::Sound));
     const auto data = read_sound(MemorySource(file.span()));
     if (!data) return nullptr;
-    return std::make_shared<SoundFile>(std::move(file), *data);
+    auto sound = std::make_shared<SoundFile>(std::move(file), *data);
+    sound_ = sound;
+    return sound;
 }
 
 bool FileStore::claim() {
@@ -162,6 +167,7 @@ void FileStore::set_face(const std::string &name) {
 
 void FileStore::set_has_sound(bool has_sound) {
     const std::lock_guard lock(mutex_);
+    sound_.reset();  // a player can still have the previous file
     if (std::exchange(status_.has_sound, has_sound) != has_sound) tell();
 }
 
@@ -188,6 +194,9 @@ FileStore::Upload::Upload(FileStore &store, FileKind kind, std::size_t size)
 
 FileStore::Upload::~Upload() {
     if (!is_complete_ && old_face_) write_file(store_.flash_, kind_, old_face_->file.span());
+    if (!is_complete_ && old_sound_ && !write_file(store_.flash_, kind_, old_sound_->file.span())) {
+        store_.set_has_sound(false);
+    }
     store_.release();
 }
 
@@ -228,7 +237,12 @@ bool FileStore::Upload::start_writing() {
     if (kind_ == FileKind::Face) {
         old_face_ = store_.face();  // in memory until this upload is over
     } else {
-        store_.set_has_sound(false);
+        // The speaker can still start playing the old sound while its flash is being replaced.
+        const std::lock_guard lock(store_.mutex_);
+        if (store_.status_.has_sound) {
+            old_sound_ = store_.load_sound();
+            if (!old_sound_) return false;  // keep the old file if the backup does not fit
+        }
     }
     written_ = erased_ = kSectorSize;
     return store_.flash_.erase(part_of(kind_).offset, kSectorSize);
@@ -260,6 +274,7 @@ std::expected<bool, const char *> FileStore::Upload::finish() {
         store_.set_face(face->name);
     } else {
         store_.set_has_sound(true);
+        old_sound_.reset();
     }
     return true;
 }

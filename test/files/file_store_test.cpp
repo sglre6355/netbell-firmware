@@ -12,6 +12,7 @@ namespace {
 // Like the real one: erased bits are 1, and writing can only turn them into 0.
 struct FakeFlash : Flash {
     bool read(std::size_t offset, std::span<std::uint8_t> buffer) const override {
+        if (fail_reads) return false;
         REQUIRE(offset + buffer.size() <= bytes.size());
         std::copy_n(bytes.begin() + static_cast<long>(offset), buffer.size(), buffer.begin());
         return true;
@@ -42,6 +43,7 @@ struct FakeFlash : Flash {
     }
     std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(1728 * 1024, 0xFF);
     int steps = 0;
+    bool fail_reads = false;
     int steps_left = -1;  // the last one no longer works, and nothing after it. Or never.
 };
 
@@ -251,22 +253,63 @@ TEST_CASE_FIXTURE(StoreFixture, "sound headers may cross the first flash sector"
     }
 }
 
-TEST_CASE_FIXTURE(StoreFixture, "a sound can be replaced, and is gone after an upload that breaks off") {
+TEST_CASE_FIXTURE(StoreFixture, "the previous sound stays playable until the replacement is complete") {
     const std::string first = sound_file(20'000), second = sound_file(5000);
     REQUIRE(upload(FileKind::Sound, first) == "ok");
     CHECK(status.has_sound);
-    CHECK(store->sound()->data.size == 20'000);
+    const auto playing = store->sound();
+    REQUIRE(playing);
+    CHECK(playing->data.size == 20'000);
+    CHECK(store->sound() == playing);
     REQUIRE(upload(FileKind::Sound, second) == "ok");
     CHECK(to_text(store->sound()->file) == second);
+    CHECK(to_text(playing->file) == first);
     {
         auto upload = *store->start_upload(FileKind::Sound, first.size());
         REQUIRE(upload->add(first.substr(0, 10'000)));
-        CHECK(!status.has_sound);
-        CHECK(!store->sound());
+        CHECK(status.has_sound);
+        REQUIRE(store->sound());
+        CHECK(to_text(store->sound()->file) == second);
     }
-    CHECK(!status.has_sound);
+    CHECK(status.has_sound);
     start();
-    CHECK(!status.has_sound);
+    REQUIRE(store->sound());
+    CHECK(to_text(store->sound()->file) == second);
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "a late WAV error or an unreadable backup keeps the previous sound") {
+    const auto original = sound_file(10'000);
+    REQUIRE(upload(FileKind::Sound, original) == "ok");
+    const int before = flash.steps;
+    SUBCASE("bad format behind a long metadata chunk") {
+        const auto file = wav(chunk("LIST", std::string(5000, 'x')) + wav_format(1) + chunk("data", "abcdef"));
+        CHECK(upload(FileKind::Sound, file) == "file");
+        CHECK(flash.steps > before);
+    }
+    SUBCASE("the previous sound cannot be loaded") {
+        flash.fail_reads = true;
+        CHECK(upload(FileKind::Sound, sound_file(5000)) == "storage");
+        flash.fail_reads = false;
+        CHECK(flash.steps == before);
+    }
+    start();
+    REQUIRE(store->sound());
+    CHECK(to_text(store->sound()->file) == original);
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "failed sound recovery cannot leave a playable partial file") {
+    REQUIRE(upload(FileKind::Sound, sound_file()) == "ok");
+    const auto replacement = sound_file(10'000);
+    auto partial = *store->start_upload(FileKind::Sound, replacement.size());
+    REQUIRE(partial->add(replacement.substr(0, 8000)));
+    flash.steps_left = 1;
+    partial.reset();
+    CHECK_FALSE(status.has_sound);
+    CHECK_FALSE(store->sound());
+    start();
+    CHECK_FALSE(status.has_sound);
+    CHECK(upload(FileKind::Sound, replacement) == "ok");
+    CHECK(status.has_sound);
 }
 
 TEST_CASE_FIXTURE(StoreFixture, "the default face can be brought back") {

@@ -61,10 +61,12 @@ allowing another upload or a face reset. A reset asks for confirmation.
 1. If the start of the file already shows that it is not valid, the clock refuses it and keeps the
    old one. For example, an incompatible WAV format in the first 4 KB leaves the old sound intact.
    Files of 4 KB or less pass all checks in memory before the clock erases anything. Otherwise it
-   writes the file to the partition piece by piece. The old face stays on the display.
+   writes the file to the partition piece by piece. The old face stays on the display and the old
+   sound remains playable. If the previous sound cannot be loaded into PSRAM, the clock refuses its
+   replacement before erasing anything.
 2. After the last piece it checks the whole file. A valid face is shown at once, without a restart.
-3. If the file is not valid or the upload breaks off, the clock writes the old face back from PSRAM.
-   An old sound is lost in this case.
+3. If the file is invalid or the connection breaks, the clock restores the previous file from PSRAM.
+   A power cut or a flash failure during writing can still lose the old file.
 
 **A face must not make the clock unusable.** If an error or a hang restarts the clock twice in a
 row, each time within 10 minutes, the default face replaces the uploaded one.

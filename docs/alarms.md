@@ -52,7 +52,8 @@ available. The button and the network commands share the same allowance.
 ## Rules
 
 - Only one alarm is active at a time. When another falls due, it replaces the active one and its
-  snooze.
+  snooze. If several alarms are due at the same instant, the clock shows and rings the one with the
+  highest ID. The others skip that occurrence.
 - After a backward clock correction, a weekday alarm skips occurrences it has already handled, even
   after a restart. If the last occurrence it remembers is more than 3 days ahead of the corrected
   time, the clock forgets it. An alarm may then ring twice, but a clock that was far ahead cannot

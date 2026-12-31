@@ -140,7 +140,8 @@ std::optional<AlarmBook::Next> AlarmBook::next(const TimeZone &zone, Seconds now
         if (!entry.alarm.enabled) continue;
         const Seconds after = std::max(now, entry.settled_at(now).value_or(now));
         const auto moment = next_due(entry.alarm, zone, after);
-        if (moment && (!next || *moment < next->moment)) next = {*moment, &entry.alarm};
+        // As in due(), the highest ID wins a tie. Show the name of the alarm that will ring.
+        if (moment && (!next || *moment <= next->moment)) next = {*moment, &entry.alarm};
     }
     return next;
 }

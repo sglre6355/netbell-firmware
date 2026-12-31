@@ -586,10 +586,20 @@ TEST_CASE("another alarm that falls due replaces the active one") {
     }
 }
 
-TEST_CASE("of alarms that are due together only one becomes active") {
-    Simulation sim;
-    const int first = sim.add(Simulation::at(7, 0));
-    const int second = sim.add(Simulation::at(7, 0));
+TEST_CASE("of alarms due together only the one shown as next becomes active") {
+    Simulation sim("2026-12-28 06:59:55");
+    Alarm alarm = Simulation::at(7, 0);
+    alarm.name = "first";
+    const int first = sim.add(alarm);
+    alarm.name = "second";
+    const int second = sim.add(alarm);
+    REQUIRE(sim.core->view().next_alarm);
+    CHECK(sim.core->view().next_alarm->name == "second");
+    sim.run(2);  // after the schedule is cached
+    REQUIRE(sim.core->view().next_alarm);
+    CHECK(sim.core->view().next_alarm->name == "second");
+    sim.run_until("07:00:01");
+    CHECK(sim.core->view().active_alarm == "second");
     sim.run_until("08:00:00");
     CHECK(sim.rings() == default_rings("07:00"));
     CHECK_FALSE(sim.alarm(first).enabled);

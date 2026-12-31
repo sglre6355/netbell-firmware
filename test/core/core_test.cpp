@@ -522,6 +522,22 @@ TEST_CASE("reports of the adapters appear in the view") {
     CHECK(view.update.progress == 50);
 }
 
+TEST_CASE("a brief Wi-Fi outage between views invalidates queued commands even on the same IP") {
+    Simulation sim;
+    const WifiStatus connected{true, "192.0.2.7", -60};
+    sim.core->report(connected);
+    const auto first = sim.core->view().wifi_session;
+    sim.core->report(WifiStatus{true, connected.address, -72});
+    CHECK(sim.core->wifi_session() == first);
+    sim.core->report(WifiStatus{});
+    CHECK(sim.core->wifi_session() != first);
+    sim.core->report(connected);
+    const auto second = sim.core->view().wifi_session;
+    CHECK(second != first);
+    sim.core->report(WifiStatus{true, "192.0.2.8", -72});
+    CHECK(sim.core->wifi_session() != second);
+}
+
 TEST_CASE("every change is announced") {
     Simulation sim;
     sim.core->take_change();

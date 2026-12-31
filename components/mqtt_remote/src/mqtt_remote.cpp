@@ -46,16 +46,14 @@ void MqttRemote::update(const View &view) {
         }
         input_.state = {view.ringing, view.switch_on};
         input_.has_wifi = view.wifi.connected;
-        input_.lost_wifi |= !view.wifi.connected;
+        input_.wifi_session = view.wifi_session;
     }
     xTaskNotifyGive(static_cast<TaskHandle_t>(task_));
 }
 
 MqttRemote::Input MqttRemote::take_input() {
     const std::lock_guard lock(mutex_);
-    Input input = input_;
-    input_.lost_wifi = false;
-    return input;
+    return input_;
 }
 
 void MqttRemote::run() {
@@ -65,16 +63,20 @@ void MqttRemote::run() {
         const Input input = take_input();
 
         // A connection must not survive a loss of Wi-Fi, or it could deliver an old command afterwards.
-        if (client_ && (input.lost_wifi || input.broker != broker_)) disconnect(!input.lost_wifi);
+        const bool same_session = client_session_ == input.wifi_session;
+        if (client_ && (!same_session || input.broker != broker_)) disconnect(same_session);
         if (input.broker != broker_) {
             broker_ = input.broker;
             is_step_ = broker_.has_value();
         }
-        if (!client_ && broker_ && input.has_wifi) connect();
+        if (!client_ && broker_ && input.has_wifi) {
+            client_session_ = input.wifi_session;
+            connect();
+        }
 
         if (connected_ && (state_is_due_.exchange(false) || input.state != published_)) {
-            published_ = input.state;
-            publish(online(published_.ringing, published_.switch_on));
+            if (publish(online(input.state.ringing, input.state.switch_on))) published_ = input.state;
+            else state_is_due_ = true;  // retry with the latest state on the next update
         }
         report(!broker_ ? MqttStatus::Off : connected_ ? MqttStatus::Connected : MqttStatus::Connecting);
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
@@ -120,8 +122,9 @@ void MqttRemote::disconnect(bool say_goodbye) {
 
 // Without a delivery guarantee (QoS 0), because a repeated old state could replace a newer one. A new
 // connection starts with the current state anyway.
-void MqttRemote::publish(const std::string &text) {
-    esp_mqtt_client_publish(client_, state_topic_.c_str(), text.c_str(), static_cast<int>(text.size()), 0, true);
+bool MqttRemote::publish(const std::string &text) {
+    const auto size = static_cast<int>(text.size());
+    return esp_mqtt_client_publish(client_, state_topic_.c_str(), text.c_str(), size, 0, true) >= 0;
 }
 
 void MqttRemote::report(MqttStatus status) {
@@ -138,13 +141,19 @@ void MqttRemote::on_event(int id, const esp_mqtt_event_t *event) {
             on_result(true);
             break;
         case MQTT_EVENT_DISCONNECTED: on_result(false); break;
-        case MQTT_EVENT_DATA:
-            if (event->retain || event->data_len != event->total_data_len) return;
-            core_.post([is_sound = std::string_view(event->topic, event->topic_len) == sound_topic_,
+        case MQTT_EVENT_DATA: {
+            if (event->retain || event->data_len <= 0 || event->data_len != event->total_data_len ||
+                !event->topic || event->topic_len <= 0) return;
+            const std::string_view topic(event->topic, event->topic_len);
+            if (topic != ring_topic_ && topic != sound_topic_) return;
+            core_.post([session = client_session_, is_sound = topic == sound_topic_,
                         command = std::string(event->data, event->data_len)](Core &core) {
+                // The Wi-Fi event may already be queued ahead of us, even while this client is alive.
+                if (session != core.wifi_session()) return;
                 is_sound ? core.sound_command(command) : core.ring_command(command);
             });
             break;
+        }
         default: break;
     }
 }

@@ -38,7 +38,7 @@ private:
         std::optional<Broker> broker;
         State state = {};
         bool has_wifi = false;
-        bool lost_wifi = false;  // since the task looked last
+        std::uint32_t wifi_session = 0;
     };
 
     // Connecting and disconnecting take time, so this has its own task.
@@ -46,7 +46,7 @@ private:
     Input take_input();
     void connect();
     void disconnect(bool say_goodbye);
-    void publish(const std::string &text);
+    bool publish(const std::string &text);
     void report(MqttStatus status);
 
     // In the task of the client
@@ -66,6 +66,7 @@ private:
     // Only for the task
     esp_mqtt_client *client_ = nullptr;
     std::optional<Broker> broker_;
+    std::uint32_t client_session_ = 0;  // fixed for the lifetime of a client
     std::string ring_topic_;
     std::string sound_topic_;
     std::string state_topic_;

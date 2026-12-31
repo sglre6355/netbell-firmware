@@ -69,6 +69,7 @@ struct Core::State {
 
     // Reports
     WifiStatus wifi;
+    std::uint32_t wifi_session = 0;
     MqttStatus mqtt = MqttStatus::Off;
     PairingCodes pairing;
     UpdateStatus update;
@@ -324,7 +325,14 @@ void Core::report_activity() {
 
 void Core::report_step(bool success) { state_->play(success ? Sound::Success : Sound::Failure); }
 
-void Core::report(const WifiStatus &status) { state_->report(state_->wifi, status); }
+void Core::report(const WifiStatus &status) {
+    const auto &old = state_->wifi;
+    if (status.connected != old.connected || status.address != old.address) ++state_->wifi_session;
+    state_->report(state_->wifi, status);
+}
+
+std::uint32_t Core::wifi_session() const { return state_->wifi_session; }
+
 void Core::report(MqttStatus status) { state_->report(state_->mqtt, status); }
 void Core::report(const PairingCodes &codes) { state_->report(state_->pairing, codes); }
 void Core::report(const UpdateStatus &status) { state_->report(state_->update, status); }
@@ -359,6 +367,7 @@ View Core::view() const {
     view.hint = s.hint();
     view.setup_mode = s.setup_ends.has_value();
     view.wifi = s.wifi;
+    view.wifi_session = s.wifi_session;
     view.mqtt = s.mqtt;
     view.pairing = s.pairing;
     view.update = s.update;

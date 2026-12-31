@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <ctime>
 #include <expected>
 #include <memory>
@@ -72,6 +73,7 @@ struct View {
     Hint hint = Hint::None;
     bool setup_mode = false;
     WifiStatus wifi;
+    std::uint32_t wifi_session = 0;  // changes even if Wi-Fi goes down and back up between views
     MqttStatus mqtt = MqttStatus::Off;
     PairingCodes pairing;
     UpdateStatus update;
@@ -134,6 +136,7 @@ public:
 
     const Device &device() const;
     Millis uptime() const;
+    std::uint32_t wifi_session() const;
     View view() const;
     bool take_change();  // true if the view has changed since the last call
 

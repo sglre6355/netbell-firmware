@@ -184,6 +184,10 @@ Answer get_status(Core &core, const cJSON *) {
 
     add(status, "face", view.files.face);
     cJSON_AddBoolToObject(status, "sound", view.files.has_sound);
+    cJSON_AddBoolToObject(status, "playing_sound", view.playing_sound);
+    cJSON_AddBoolToObject(status, "setup_mode", view.setup_mode);
+    if (view.update.progress) cJSON_AddNumberToObject(status, "update_progress", *view.update.progress);
+    else cJSON_AddNullToObject(status, "update_progress");
     add(status, "version", core.device().version);
     add(status, "last_update", view.update.last_result);
     cJSON_AddNumberToObject(status, "uptime", static_cast<double>(core.uptime() / 1000));

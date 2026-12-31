@@ -165,11 +165,25 @@ TEST_CASE_FIXTURE(Client, "the status shows what the clock is doing") {
     CHECK(ask(R"({"op":"get_status"})") ==
           R"({"status":{"time":"2026-12-28T07:00:10","next_alarm":{"time":"2027-01-04T07:00:00","name":"起床"},)"
           R"("active_alarm":"起床","snooze_until":"2026-12-28T07:05:10","ringing":false,"switch":true,"wifi":true,)"
-          R"("address":"192.0.2.7","signal":-61,"mqtt":"connected","face":"海","sound":true,"version":"1.0",)"
+          R"("address":"192.0.2.7","signal":-61,"mqtt":"connected","face":"海","sound":true,)"
+          R"("playing_sound":false,"setup_mode":false,"update_progress":null,"version":"1.0",)"
           R"("last_update":"",)"
           R"("uptime":3610,"restart_reason":"power on"},"ok":true})");
     cut_power();
     CHECK(ask(R"({"op":"get_status"})").contains(R"("time":null,"next_alarm":null,"active_alarm":null)"));
+}
+
+TEST_CASE_FIXTURE(Client, "live status distinguishes idle, setup tones, playback and update progress") {
+    const auto status = [&] { return ask(R"({"op":"get_status"})"); };
+    core->start_setup_mode();
+    core->report(FileStatus{"default", 1, true});
+    core->report(UpdateStatus{0, ""});
+    CHECK(status().contains(R"("playing_sound":false,"setup_mode":true,"update_progress":0)"));
+    REQUIRE(core->play_sound());
+    core->report(UpdateStatus{45, ""});
+    CHECK(status().contains(R"("playing_sound":true,"setup_mode":true,"update_progress":45)"));
+    core->ring(1);
+    CHECK(status().contains(R"("playing_sound":false)"));
 }
 
 TEST_CASE_FIXTURE(Client, "only a single unambiguous request can change the clock") {

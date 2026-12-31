@@ -244,11 +244,13 @@ async function loadStatus() {
     ['時刻', status.time ? `${dateText(status.time)} ${clockText(status.time)}` : 'まだ分かりません'],
     ['次のアラーム', next ? `${dateText(next.time)} ${clockText(next.time)} ${next.name}` : 'なし'],
     ['作動中のアラーム', active],
+    ['設定モード', status.setup_mode ? 'オン' : ''],
+    ['更新', status.update_progress == null ? '' : `インストール中 (${status.update_progress}%)`],
     ['ベル', status.ringing ? '鳴っています' : status.switch ? '鳴らせます' : 'スイッチがOFFです'],
   ]);
   showRows($('files'), [
     ['文字盤', status.face],
-    ['音声', status.sound ? 'あり' : 'なし'],
+    ['音声', status.playing_sound ? '再生中' : status.sound ? 'あり' : 'なし'],
   ]);
   showRows($('diagnostics'), [
     ['バージョン', status.version],

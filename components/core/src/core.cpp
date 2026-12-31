@@ -65,7 +65,7 @@ struct Core::State {
     std::optional<Press> press;
     std::optional<Millis> reset_question_ends;
     std::optional<Millis> setup_ends;
-    std::tuple<bool, bool, Hint, bool, bool, bool> visible;
+    std::tuple<bool, bool, Hint, bool, bool, bool, bool> visible;
 
     // Reports
     WifiStatus wifi;
@@ -232,7 +232,8 @@ void Core::tick(bool button_down, bool switch_on) {
 
     const bool snoozing = s.active && s.active->snooze_left(s.now());
     const auto visible = std::tuple(s.bell.ringing(), s.slide_switch.state(), s.hint(),
-                                    s.setup_ends.has_value(), s.active.has_value(), snoozing);
+                                    s.setup_ends.has_value(), s.active.has_value(), snoozing,
+                                    s.ports.speaker.playing_file());
     if (visible != std::exchange(s.visible, visible)) s.changed = true;
 }
 
@@ -353,6 +354,7 @@ View Core::view() const {
     if (s.active && s.active->snooze_left(s.now())) view.snooze_until = s.zone.local(s.saved_round_start);
     if (s.active) view.active_alarm = s.active->alarm().name;
     view.ringing = s.bell.ringing();
+    view.playing_sound = s.ports.speaker.playing_file();
     view.switch_on = s.slide_switch.state();
     view.hint = s.hint();
     view.setup_mode = s.setup_ends.has_value();

@@ -67,6 +67,7 @@ struct View {
     std::optional<std::string> active_alarm;  // its name
     std::optional<std::tm> snooze_until;
     bool ringing = false;
+    bool playing_sound = false;  // the uploaded file, not setup tones
     bool switch_on = false;
     Hint hint = Hint::None;
     bool setup_mode = false;

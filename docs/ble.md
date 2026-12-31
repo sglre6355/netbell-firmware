@@ -171,6 +171,9 @@ back the default face.
 | `mqtt` | `off`, `connecting` or `connected` |
 | `face` | name of the clock face |
 | `sound` | whether there is an uploaded sound |
+| `playing_sound` | whether the uploaded sound is playing |
+| `setup_mode` | whether setup mode is open |
+| `update_progress` | percentage from 0 to 100, 0 while the size is unknown, or `null` when idle |
 | `version` | version of the firmware |
 | `last_update` | result of the last update, a text for the user, empty if there was none |
 | `uptime` | seconds since the last restart |

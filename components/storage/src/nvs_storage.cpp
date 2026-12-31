@@ -58,9 +58,12 @@ bool NvsStorage::save(const std::string &key, const std::string &value) {
     return error == ESP_OK;
 }
 
-void NvsStorage::erase(const std::string &key) {
-    nvs_erase_key(handle_, key.c_str());
-    nvs_commit(handle_);
+bool NvsStorage::erase(const std::string &key) {
+    esp_err_t error = nvs_erase_key(handle_, key.c_str());
+    if (error == ESP_ERR_NVS_NOT_FOUND) return true;
+    if (error == ESP_OK) error = nvs_commit(handle_);
+    if (error != ESP_OK) ESP_LOGE(TAG, "cannot erase %s: %s", key.c_str(), esp_err_to_name(error));
+    return error == ESP_OK;
 }
 
 void start_storage(const std::function<void()> &erase_rest) {

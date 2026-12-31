@@ -83,8 +83,9 @@ std::expected<int, Refusal> AlarmBook::put(Alarm alarm, const TimeZone &zone, st
 }
 
 std::expected<void, Refusal> AlarmBook::remove(int id) {
-    if (entries_.erase(id) == 0) return std::unexpected(Refusal{"id"});
-    storage_.erase(key(id));
+    if (!entries_.contains(id)) return std::unexpected(Refusal{"id"});
+    if (!storage_.erase(key(id))) return std::unexpected(Refusal{"storage"});
+    entries_.erase(id);
     return {};
 }
 

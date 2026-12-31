@@ -91,7 +91,11 @@ struct FakeStorage : Storage {
         values[key] = value;
         return true;
     }
-    void erase(const std::string &key) override { values.erase(key); }
+    bool erase(const std::string &key) override {
+        if (!works) return false;
+        values.erase(key);
+        return true;
+    }
     std::map<std::string, std::string> values;
     bool works = true;
     int saves = 0;

@@ -20,7 +20,7 @@ public:
     // Keys have up to 15 characters.
     std::optional<std::string> load(const std::string &key) override;
     bool save(const std::string &key, const std::string &value) override;
-    void erase(const std::string &key) override;
+    bool erase(const std::string &key) override;
 
 private:
     std::uint32_t handle_;

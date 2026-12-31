@@ -85,6 +85,23 @@ TEST_CASE_FIXTURE(Client, "alarms can be deleted") {
     CHECK(ask(R"({"op":"get_alarms"})") == R"({"alarms":[],"ok":true})");
 }
 
+TEST_CASE_FIXTURE(Client, "a failed deletion leaves the alarm running and can be retried") {
+    add(Simulation::on_weekdays(6, 1));
+    run(60);
+    REQUIRE(motor.running);
+    storage.works = false;
+    const auto request = R"({"op":"delete_alarm","id":1})";
+    CHECK(ask(request) == refused("storage"));
+    CHECK(motor.running);
+    CHECK(core->alarms().size() == 1);
+    storage.works = true;
+    CHECK(ask(request) == kDone);
+    CHECK_FALSE(motor.running);
+    restart();
+    CHECK(core->alarms().empty());
+    CHECK_FALSE(core->view().active_alarm);
+}
+
 TEST_CASE_FIXTURE(Client, "settings can be read and changed, but passwords cannot be read") {
     CHECK(set(R"({"identifier":"bed-1","mqtt_host":"broker.example","mqtt_password":"secret 1","volume":70})") ==
           kDone);

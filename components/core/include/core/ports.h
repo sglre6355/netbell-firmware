@@ -40,7 +40,7 @@ public:
     virtual ~Storage() = default;
     virtual std::optional<std::string> load(const std::string &key) = 0;
     virtual bool save(const std::string &key, const std::string &value) = 0;
-    virtual void erase(const std::string &key) = 0;
+    virtual bool erase(const std::string &key) = 0;
 };
 
 // The files for the face and the sound, docs/clock-faces.md

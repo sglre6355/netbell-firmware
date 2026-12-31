@@ -48,6 +48,10 @@ cmake --build build-test
 ctest --test-dir build-test
 ```
 
-To test the LAN editor, run `python3 -m http.server --bind 127.0.0.1` at the repository root, then
-open [the browser test](http://127.0.0.1:8000/test/lan_page/editor.html). It runs the embedded page
-against a simulated clock. The last line should say `DONE`.
+The LAN page tests use a simulated clock. Run `python3 test/lan_page/run.py` with Firefox installed.
+It starts a server on the loopback interface and uses a temporary browser profile. To include this
+test in CTest, pass `-DNETBELL_FIREFOX="$(command -v firefox)"` when configuring the test build.
+
+To watch the tests in another browser, run `python3 -m http.server --bind 127.0.0.1` at the
+repository root and open [the browser test](http://127.0.0.1:8000/test/lan_page/editor.html). The
+last line should say `DONE`.

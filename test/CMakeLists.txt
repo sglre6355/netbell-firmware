@@ -110,4 +110,9 @@ find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
     add_test(NAME check_file COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/files/check_file_test.py
         $<TARGET_FILE:check_file>)
+    set(NETBELL_FIREFOX "" CACHE FILEPATH "Run LAN page tests with this Firefox executable")
+    if(NETBELL_FIREFOX)
+        add_test(NAME lan_page COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/lan_page/run.py
+            ${NETBELL_FIREFOX})
+    endif()
 endif()

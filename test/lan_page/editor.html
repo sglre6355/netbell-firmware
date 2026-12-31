@@ -229,5 +229,8 @@ async function test() {
 }
 
 test().then(() => { results.textContent += '\nDONE'; })
-      .catch(error => { results.textContent += '\nFAIL ' + error; });
+      .catch(error => { results.textContent += '\nFAIL ' + error; })
+      .finally(() => {
+        if (location.search === '?report') fetch('/result', {method: 'POST', body: results.textContent});
+      });
 </script>

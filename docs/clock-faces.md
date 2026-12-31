@@ -5,6 +5,18 @@ without a firmware update. A new file replaces the old one. Collections of faces
 app, a separate project that also makes the files. Until it exists,
 [tools/make_file.py](../tools/make_file.py) makes them on a PC.
 
+Install Pillow for photos or GIFs. This command adds a digital clock to the first five seconds of a
+GIF.
+
+```sh
+tools/make_file.py picture sky.gif sky.face --clock digital --seconds 5 --fps 10
+```
+
+The tool samples one frame at a time and stores repeated images only once. It accepts 1–15 frames
+per second, a square size of 1–480 pixels and JPEG quality from 1 to 95. For sound, install ffmpeg
+and use `tools/make_file.py sound input.wav clock.wav`. Use a separate output path for each
+conversion.
+
 ## Check files before uploading
 
 The [PC test build](build.md#tests) also builds `check_file`. It runs the firmware parsers and
@@ -77,7 +89,7 @@ All numbers are 32 bits long, lowest byte first.
 
 - `name` has up to 32 characters.
 - `images` tells where each image is, counted from the end of the description. Layers name an image
-  by its place in this list, starting with 0.
+  by its place in this list, starting with 0. Entries can share the same offset and size.
 - `layers` lists what to draw, from the back to the front, up to 32 layers. The background is black.
 
 ### Images

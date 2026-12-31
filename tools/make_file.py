@@ -17,6 +17,7 @@ file. Images without transparency become JPEGs, all others PNGs.
 import argparse
 import io
 import json
+import math
 import pathlib
 import struct
 import subprocess
@@ -71,40 +72,77 @@ def fill_square(image, size):
 
 
 def read_animation(path, fps, seconds):
-    """The images of a GIF at regular times, and how many there are per second"""
-    images, ends = [], []
+    """Measure the part we need, then decode one selected frame at a time."""
+    from PIL import ImageOps, ImageSequence
+
+    if fps is not None and (type(fps) is not int or not 1 <= fps <= FASTEST):
+        sys.exit(f"fps must be an integer from 1 to {FASTEST}.")
+    limit = seconds * 1000 if seconds else math.inf
+    ends = []
+    elapsed = 0
     with open_image(path) as animation:
-        end = 0
-        for i in range(getattr(animation, "n_frames", 1)):
-            animation.seek(i)
-            end += animation.info.get("duration") or 100  # browsers do the same
-            images.append(animation.convert("RGBA"))
-            ends.append(end)
-    total = min(ends[-1], seconds * 1000) if seconds else ends[-1]
-    fps = min(FASTEST, fps or max(1, round(1000 * len(images) / ends[-1])))
-    count = max(1, round(total * fps / 1000))
-    times = [i * 1000 / fps for i in range(count)]
-    return [images[next((i for i, end in enumerate(ends) if time < end), -1)] for time in times], fps
+        for frame in ImageSequence.Iterator(animation):
+            elapsed += frame.info.get("duration") or 100
+            ends.append(elapsed)
+            if elapsed >= limit:
+                break
+
+    fps = fps or min(FASTEST, max(1, round(1000 * len(ends) / elapsed)))
+    count = 1 if len(ends) == 1 else max(1, round(min(elapsed, limit) * fps / 1000))
+
+    # Even the shortest image entry needs at least 21 bytes of the 16 KB description.
+    if count > (16 * 1024) // 21:
+        sys.exit("Too many frames. Try a lower --fps or fewer --seconds.")
+
+    def frames():
+        with open_image(path) as animation:
+            index = 0
+            for sample in range(count):
+                while index + 1 < len(ends) and ends[index] * fps <= sample * 1000:
+                    index += 1
+                animation.seek(index)
+                yield ImageOps.exif_transpose(animation).convert("RGBA")
+
+    return frames(), count, fps
 
 
 class Face:
     def __init__(self, name):
+        if not isinstance(name, str) or len(name) > 32 or any(ord(c) < 32 or 127 <= ord(c) < 160 for c in name):
+            sys.exit("A face name can have up to 32 characters and no control characters.")
         self.description = {"name": name, "images": [], "layers": []}
-        self.data = b""
+        self.offsets = {}
+        self.data = bytearray()
 
     def add_image(self, content):
         images = self.description["images"]
-        images.append({"offset": len(self.data), "size": len(content)})
-        self.data += content
+        # A long GIF frame may occupy several ticks. Keep its place in the sequence each time,
+        # but only store the encoded bytes once.
+        if content not in self.offsets:
+            if len(self.data) + len(content) > LARGEST_FACE:
+                sys.exit("Images exceed 1280 KB. Try a lower --quality, --fps, --size or fewer --seconds.")
+            self.offsets[content] = len(self.data)
+            self.data.extend(content)
+        images.append({"offset": self.offsets[content], "size": len(content)})
         return len(images) - 1
 
     def add_animation(self, images, fps, quality, **place):
         # All images are JPEGs, so transparent parts turn black.
-        first = [self.add_image(encode(fill_black(image), quality)) for image in images][0]
-        self.add_layer({"type": "animation", "first": first, "count": len(images), "fps": fps, **place})
+        first = len(self.description["images"])
+        for image in images:
+            if max(image.size) > DISPLAY:
+                sys.exit(f"Animation frames must fit within {DISPLAY} by {DISPLAY} pixels.")
+            self.add_image(encode(fill_black(image), quality))
+        count = len(self.description["images"]) - first
+        self.add_layer({"type": "animation", "first": first, "count": count, "fps": fps, **place})
 
     def add_layer(self, layer):
-        self.description["layers"].append(layer)
+        layers = self.description["layers"]
+        if len(layers) >= 32:
+            sys.exit("A face can have at most 32 layers.")
+        if layer["type"] == "animation" and any(item["type"] == "animation" for item in layers):
+            sys.exit("A face can have only one animation.")
+        layers.append(layer)
 
     def build(self):
         text = json.dumps(self.description, ensure_ascii=False, separators=(",", ":")).encode()
@@ -134,12 +172,12 @@ def write_face(args, face):
 
 def make_picture(args):
     face = Face(args.name or args.input.stem[:32])
-    images, fps = read_animation(args.input, args.fps, args.seconds)
-    images = [fill_square(image, args.size) for image in images]
-    if len(images) == 1:
-        face.add_layer({"type": "image", "image": face.add_image(encode(images[0], args.quality))})
+    frames, count, fps = read_animation(args.input, args.fps, args.seconds)
+    images = (fill_square(image, args.size) for image in frames)
+    if count == 1:
+        face.add_layer({"type": "image", "image": face.add_image(encode(next(images), args.quality))})
     else:
-        print(f"{len(images)} images, {fps} per second")
+        print(f"{count} images, {fps} per second")
         face.add_animation(images, fps, args.quality)
     for layer in CLOCKS[args.clock]:
         face.add_layer(layer)
@@ -153,7 +191,7 @@ def make_face(args):
     for layer in source["layers"]:
         if layer["type"] == "animation":
             layer = dict(layer)
-            images, fps = read_animation(folder / layer.pop("file"), layer.pop("fps", None), args.seconds)
+            images, _, fps = read_animation(folder / layer.pop("file"), layer.pop("fps", None), args.seconds)
             layer.pop("type")
             face.add_animation(images, fps, args.quality, **layer)
         elif "image" in layer:
@@ -194,7 +232,20 @@ def main():
             command.add_argument("--size", type=int, default=DISPLAY, help="width and height in pixels")
             command.add_argument("--clock", choices=CLOCKS, default="none", help="what to draw above the picture")
     args = parser.parse_args()
-    args.function(args)
+    if not args.input.is_file():
+        parser.error(f"Cannot read input file: {args.input}")
+    if args.output.exists() and args.input.samefile(args.output):
+        parser.error("Choose an output file different from the input.")
+    if args.seconds is not None and (not math.isfinite(args.seconds) or args.seconds <= 0):
+        parser.error("--seconds must be a positive, finite number.")
+    if not 1 <= getattr(args, "quality", 80) <= 95:
+        parser.error("--quality must be between 1 and 95.")
+    if not 1 <= getattr(args, "size", DISPLAY) <= DISPLAY:
+        parser.error(f"--size must be between 1 and {DISPLAY}.")
+    try:
+        args.function(args)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":

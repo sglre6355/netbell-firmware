@@ -305,6 +305,8 @@ std::expected<void, Refusal> Core::change_settings(const Settings &settings) {
 
 std::vector<Alarm> Core::alarms() const { return state_->alarms.all(); }
 
+std::uint32_t Core::alarm_revision() const { return state_->alarms.revision(); }
+
 std::expected<int, Refusal> Core::put_alarm(const Alarm &alarm) {
     return put_alarm(alarm.id, [&](Alarm &target) -> std::expected<void, Refusal> {
         target = alarm;

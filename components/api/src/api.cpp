@@ -174,6 +174,7 @@ Answer get_status(Core &core, const cJSON *) {
     }
     add(status, "active_alarm", view.active_alarm);
     add(status, "snooze_until", view.snooze_until);
+    cJSON_AddNumberToObject(status, "alarm_revision", core.alarm_revision());
     cJSON_AddBoolToObject(status, "ringing", view.ringing);
     cJSON_AddBoolToObject(status, "switch", view.switch_on);
 
@@ -220,6 +221,7 @@ Answer get_alarms(Core &core, const cJSON *) {
     Json answer = make_answer();
     cJSON *alarms = cJSON_AddArrayToObject(answer.get(), "alarms");
     for (const Alarm &alarm : core.alarms()) cJSON_AddItemToArray(alarms, to_json(alarm));
+    cJSON_AddNumberToObject(answer.get(), "alarm_revision", core.alarm_revision());
     return answer;
 }
 

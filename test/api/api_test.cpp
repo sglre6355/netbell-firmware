@@ -24,7 +24,7 @@ TEST_CASE_FIXTURE(Client, "an alarm needs only a time, and everything can be rea
     CHECK(ask(R"({"op":"get_alarms"})") ==
           R"({"alarms":[{"id":1,"enabled":true,"name":"","schedule":"once","date":"2026-12-28","weekdays":[],)"
           R"("paused_until":null,"snooze":true,"hour":7,"minute":5,"ring_seconds":30,"pause_seconds":30,)"
-          R"("rings":5,"snooze_minutes":5,"snoozes":3}],"ok":true})");
+          R"("rings":5,"snooze_minutes":5,"snoozes":3}],"alarm_revision":1,"ok":true})");
 }
 
 TEST_CASE_FIXTURE(Client, "an alarm can be given in full") {
@@ -95,7 +95,34 @@ TEST_CASE_FIXTURE(Client, "alarms can be deleted") {
     CHECK(ask(R"({"op":"delete_alarm","id":2})") == refused("id"));
     CHECK(ask(R"({"op":"delete_alarm"})") == refused("id"));
     CHECK(ask(R"({"op":"delete_alarm","id":1})") == kDone);
-    CHECK(ask(R"({"op":"get_alarms"})") == R"({"alarms":[],"ok":true})");
+    CHECK(ask(R"({"op":"get_alarms"})") == R"({"alarms":[],"alarm_revision":2,"ok":true})");
+}
+
+TEST_CASE_FIXTURE(Client, "the status tells clients when they need a new alarm list") {
+    cut_power();
+    const auto check_revision = [&](int expected) {
+        const std::string field = R"("alarm_revision":)" + std::to_string(expected) + ",";
+        CHECK(ask(R"({"op":"get_status"})").contains(field));
+        CHECK(ask(R"({"op":"get_alarms"})").contains(field));
+    };
+    check_revision(0);
+    add(Simulation::at(6, 1));
+    check_revision(1);
+    set_time("2026-12-28 06:00:00");  // fills in the date
+    check_revision(2);
+    put(R"({"hour":8,"minute":30,"enabled":false})");
+    put(R"({"id":2,"name":"later"})");
+    check_revision(4);
+    put(R"({"id":2,"name":"later"})");
+    storage.works = false;
+    CHECK(put(R"({"id":2,"minute":45})") == refused("storage"));
+    CHECK(ask(R"({"op":"delete_alarm","id":2})") == refused("storage"));
+    storage.works = true;
+    check_revision(4);
+    run(60);  // a one-time alarm turns itself off
+    check_revision(5);
+    CHECK(ask(R"({"op":"delete_alarm","id":2})") == kDone);
+    check_revision(6);
 }
 
 TEST_CASE_FIXTURE(Client, "a failed deletion leaves the alarm running and can be retried") {
@@ -177,7 +204,8 @@ TEST_CASE_FIXTURE(Client, "the status shows what the clock is doing") {
     press();
     CHECK(ask(R"({"op":"get_status"})") ==
           R"({"status":{"time":"2026-12-28T07:00:10","next_alarm":{"time":"2027-01-04T07:00:00","name":"起床"},)"
-          R"("active_alarm":"起床","snooze_until":"2026-12-28T07:05:10","ringing":false,"switch":true,"wifi":true,)"
+          R"("active_alarm":"起床","snooze_until":"2026-12-28T07:05:10","alarm_revision":1,)"
+          R"("ringing":false,"switch":true,"wifi":true,)"
           R"("address":"192.0.2.7","signal":-61,"mqtt":"connected","face":"海","sound":true,)"
           R"("playing_sound":false,"setup_mode":false,"update_progress":null,"version":"1.0",)"
           R"("last_update":"",)"

@@ -80,6 +80,7 @@ std::expected<int, Refusal> AlarmBook::put(Alarm alarm, const TimeZone &zone, st
 
     const Entry entry{alarm, settled};
     if (!store(entry)) return std::unexpected(Refusal{"storage"});
+    if (!old || *old != alarm) ++revision_;
     entries_[alarm.id] = entry;
     return alarm.id;
 }
@@ -88,6 +89,7 @@ std::expected<void, Refusal> AlarmBook::remove(int id) {
     if (!entries_.contains(id)) return std::unexpected(Refusal{"id"});
     if (!storage_.erase(key(id))) return std::unexpected(Refusal{"storage"});
     entries_.erase(id);
+    ++revision_;
     return {};
 }
 
@@ -111,6 +113,7 @@ void AlarmBook::settle(const TimeZone &zone, Seconds now) {
         if (alarm.schedule == Schedule::Once && !alarm.date) {
             // It was set while the time was unknown.
             alarm.date = next_day(alarm, zone, now);
+            ++revision_;
             store(entry);
             continue;
         }
@@ -121,6 +124,7 @@ void AlarmBook::settle(const TimeZone &zone, Seconds now) {
         } else if (moment && moment > settled) {
             alarm.enabled = false;
             if (alarm.schedule == Schedule::Once) alarm.date.reset();
+            ++revision_;
             settled = moment;
         }
         if (settled == entry.settled) continue;

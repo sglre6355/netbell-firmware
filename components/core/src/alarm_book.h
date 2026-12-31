@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <expected>
 #include <map>
 #include <optional>
@@ -18,6 +19,7 @@ public:
     explicit AlarmBook(Storage &storage);
 
     std::vector<Alarm> all() const;
+    std::uint32_t revision() const { return revision_; }
     const Alarm *find(int id) const;  // nullptr if there is none
 
     // Adds an alarm without an ID, or replaces the one with the same ID. Returns the ID.
@@ -49,6 +51,7 @@ private:
 
     Storage &storage_;
     std::map<int, Entry> entries_;
+    std::uint32_t revision_ = 0;  // visible changes to all() since startup
 };
 
 }  // namespace netbell

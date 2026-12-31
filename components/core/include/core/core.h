@@ -118,6 +118,7 @@ public:
     const Settings &settings() const;
     std::expected<void, Refusal> change_settings(const Settings &settings);
     std::vector<Alarm> alarms() const;
+    std::uint32_t alarm_revision() const;
     std::expected<int, Refusal> put_alarm(const Alarm &alarm);  // without an ID, it adds a new one
     // Apply a partial change to the alarm as it stands after processing any due rings.
     using AlarmEdit = std::function<std::expected<void, Refusal>(Alarm &)>;

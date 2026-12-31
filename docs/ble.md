@@ -77,7 +77,7 @@ The field `op` names what to do:
 | `get_status` | | `status` |
 | `get_settings` | | `settings` |
 | `set_settings` | `settings` | |
-| `get_alarms` | | `alarms` |
+| `get_alarms` | | `alarms`, `alarm_revision` |
 | `put_alarm` | `alarm` | `id` |
 | `delete_alarm` | `id` | |
 | `ring` | `seconds` | |
@@ -132,6 +132,9 @@ Ignore fields that you do not know, because later versions may add some. The
 that alarm, and every field that is left out keeps its value. Limits and defaults are in
 [alarms.md](alarms.md).
 
+The `alarm_revision` number in the list also appears in the status. If it changes, read the list
+again. Read it on every new connection too, because the number starts over at boot.
+
 | Field | Value |
 |---|---|
 | `id` | 1 to 50 |
@@ -163,6 +166,7 @@ back the default face.
 | `next_alarm` | `null`, or an object with `time` and `name` |
 | `active_alarm` | name of the active alarm, or `null` |
 | `snooze_until` | local time, or `null` |
+| `alarm_revision` | changes when the alarm list changes, even for a disabled alarm |
 | `ringing` | whether the bell rings |
 | `switch` | whether the slide switch is on |
 | `wifi` | whether the clock has a connection |

@@ -286,9 +286,8 @@ async function loadStatus() {
     ['Wi-Fiの電波', `${status.signal} dBm`],
     ['MQTT', {off: 'オフ', connecting: '未接続', connected: '接続済み'}[status.mqtt]],
   ]);
-  // An alarm changes by itself when it was due.
-  const alarms = (from) => JSON.stringify([from?.next_alarm, from?.active_alarm]);
-  if (!old || alarms(old) !== alarms(status) || alarmsRequested !== alarmsShown) await loadAlarms();
+  // Another client can change the list without changing the next alarm.
+  if (!old || alarmRevision !== status.alarm_revision || alarmsRequested !== alarmsShown) await loadAlarms();
 }
 
 $('ring').onclick = act(async () => {
@@ -353,11 +352,13 @@ $('stop-sound').onclick = act(() => ask({op: 'stop_sound'}));
 // A save and a status refresh can both request the list. Keep only the latest reply.
 // If it was lost, try again with the next status refresh.
 let alarmsRequested = 0, alarmsShown = 0;
+let alarmRevision;
 async function loadAlarms() {
   const request = ++alarmsRequested;
-  const {alarms} = await ask({op: 'get_alarms'});
+  const {alarms, alarm_revision} = await ask({op: 'get_alarms'});
   if (request !== alarmsRequested) return;
   alarmsShown = request;
+  alarmRevision = alarm_revision;
   $('count').textContent = `(${alarms.length}/50)`;
   $('add').disabled = alarms.length >= 50;
   alarms.sort((a, b) => a.hour - b.hour || a.minute - b.minute);

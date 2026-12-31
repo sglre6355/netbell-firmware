@@ -5,7 +5,8 @@ alarm leaves it disabled unless you check the box to enable it. The editor sends
 changed. To make another alarm with similar settings, choose 複製, edit the copy and save it.
 Cancelling a copy leaves the original alone. For a weekly schedule, 毎日 selects all seven days,
 平日 selects Monday to Friday and 週末 selects Saturday and Sunday. You can then adjust individual
-days.
+days. The list refreshes when another browser or a BLE client makes changes. A refresh leaves an
+open editor alone.
 
 ## Alarm fields
 

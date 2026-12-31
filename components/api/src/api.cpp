@@ -91,13 +91,13 @@ bool read_field(const cJSON *field, Settings &settings) {
     return false;
 }
 
-// Applies all fields of an object, so whatever the client leaves out keeps its value.
+// The names of rejected fields live as long as the request.
 template <class Target>
-std::expected<void, std::string> read_fields(const cJSON *json, Target &target) {
+std::expected<void, Refusal> read_fields(const cJSON *json, Target &target) {
     const cJSON *field;
     cJSON_ArrayForEach(field, json) {
-        if (cJSON_GetObjectItemCaseSensitive(json, field->string) != field) return std::unexpected("json");
-        if (!read_field(field, target)) return std::unexpected(field->string);
+        if (cJSON_GetObjectItemCaseSensitive(json, field->string) != field) return std::unexpected(Refusal{"json"});
+        if (!read_field(field, target)) return std::unexpected(Refusal{field->string});
     }
     return {};
 }
@@ -211,7 +211,7 @@ Answer set_settings(Core &core, const cJSON *request) {
     const cJSON *json = cJSON_GetObjectItemCaseSensitive(request, "settings");
     if (!cJSON_IsObject(json)) return std::unexpected("settings");
     Settings settings = core.settings();
-    if (const auto result = read_fields(json, settings); !result) return std::unexpected(result.error());
+    if (const auto result = read_fields(json, settings); !result) return std::unexpected(result.error().reason);
     if (const auto result = core.change_settings(settings); !result) return std::unexpected(result.error().reason);
     return make_answer();
 }
@@ -227,15 +227,11 @@ Answer get_alarms(Core &core, const cJSON *) {
 Answer put_alarm(Core &core, const cJSON *request) {
     const cJSON *json = cJSON_GetObjectItemCaseSensitive(request, "alarm");
     if (!cJSON_IsObject(json)) return std::unexpected("alarm");
-    Alarm alarm;
-    if (const cJSON *id = cJSON_GetObjectItemCaseSensitive(json, "id")) {
-        const auto alarms = core.alarms();
-        const auto old = read(id, alarm.id) ? std::ranges::find(alarms, alarm.id, &Alarm::id) : alarms.end();
-        if (old == alarms.end()) return std::unexpected("id");
-        alarm = *old;
+    int target = 0;
+    if (const cJSON *field = cJSON_GetObjectItemCaseSensitive(json, "id")) {
+        if (!read(field, target) || target == 0) return std::unexpected("id");
     }
-    if (const auto result = read_fields(json, alarm); !result) return std::unexpected(result.error());
-    const auto id = core.put_alarm(alarm);
+    const auto id = core.put_alarm(target, [&](Alarm &alarm) { return read_fields(json, alarm); });
     if (!id) return std::unexpected(id.error().reason);
     Json answer = make_answer();
     cJSON_AddNumberToObject(answer.get(), "id", *id);

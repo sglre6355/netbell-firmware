@@ -56,6 +56,18 @@ TEST_CASE_FIXTURE(Client, "a change keeps every field that it does not name") {
     CHECK(!alarm(1).paused_until);
 }
 
+TEST_CASE_FIXTURE(Client, "a partial edit as an alarm falls due does not enable it again") {
+    REQUIRE(put(R"({"hour":6,"minute":1})") == R"({"id":1,"ok":true})");
+    clock.advance(60000);  // the request arrives before the next tick
+    CHECK(put(R"({"id":1,"name":"出発"})") == R"({"id":1,"ok":true})");
+    CHECK(motor.running);
+    CHECK(alarm(1).name == "出発");
+    CHECK_FALSE(alarm(1).enabled);
+    CHECK_FALSE(core->view().next_alarm);
+    restart();
+    CHECK_FALSE(alarm(1).enabled);
+}
+
 TEST_CASE_FIXTURE(Client, "an alarm with a wrong field is refused, and nothing changes") {
     put(R"({"hour":7,"minute":5})");
     const Alarm before = alarm(1);
@@ -71,6 +83,7 @@ TEST_CASE_FIXTURE(Client, "an alarm with a wrong field is refused, and nothing c
     CHECK(put(R"({"id":1,"weekdays":1})") == refused("weekdays"));
     CHECK(put(R"({"id":1,"colour":1})") == refused("colour"));
     CHECK(put(R"({"id":2,"hour":8})") == refused("id"));
+    CHECK(put(R"({"id":0,"hour":8,"minute":5})") == refused("id"));
     CHECK(put(R"({"id":"1","hour":8})") == refused("id"));
     CHECK(put("7") == refused("alarm"));
     CHECK(ask(R"({"op":"put_alarm"})") == refused("alarm"));

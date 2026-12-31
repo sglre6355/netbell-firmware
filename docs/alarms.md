@@ -25,7 +25,8 @@ days.
 
 - "Once" means the next time the clock shows that hour and minute. Work out the date when the alarm
   is set or switched on, and store it. Editing just the name or ring options keeps that date.
-- An alarm set for once or for one date turns itself off after it was due.
+- An alarm set for once or for one date turns itself off after it was due. A simultaneous edit
+  applies after the alarm goes off, so renaming it leaves it off.
 - A paused alarm skips every day before the given date, then carries on by itself.
 - At startup the clock skips alarms with invalid saved fields. Other alarms still work, and fields
   added by a newer firmware are ignored after a rollback.

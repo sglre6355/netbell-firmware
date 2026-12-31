@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <ctime>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -118,6 +119,9 @@ public:
     std::expected<void, Refusal> change_settings(const Settings &settings);
     std::vector<Alarm> alarms() const;
     std::expected<int, Refusal> put_alarm(const Alarm &alarm);  // without an ID, it adds a new one
+    // Apply a partial change to the alarm as it stands after processing any due rings.
+    using AlarmEdit = std::function<std::expected<void, Refusal>(Alarm &)>;
+    std::expected<int, Refusal> put_alarm(int id, const AlarmEdit &edit);
     std::expected<void, Refusal> remove_alarm(int id);
 
     // Setup mode ends by itself 10 minutes after the last activity.

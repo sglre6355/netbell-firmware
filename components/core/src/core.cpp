@@ -306,10 +306,21 @@ std::expected<void, Refusal> Core::change_settings(const Settings &settings) {
 std::vector<Alarm> Core::alarms() const { return state_->alarms.all(); }
 
 std::expected<int, Refusal> Core::put_alarm(const Alarm &alarm) {
+    return put_alarm(alarm.id, [&](Alarm &target) -> std::expected<void, Refusal> {
+        target = alarm;
+        return {};
+    });
+}
+
+std::expected<int, Refusal> Core::put_alarm(int target_id, const AlarmEdit &edit) {
     state_->advance();
-    const Alarm *old = state_->alarms.find(alarm.id);
+    const Alarm *old = state_->alarms.find(target_id);
+    if (target_id && !old) return std::unexpected(Refusal{"id"});
+    Alarm alarm = old ? *old : Alarm{};
+    if (const auto result = edit(alarm); !result) return std::unexpected(result.error());
+    if (alarm.id != target_id) return std::unexpected(Refusal{"id"});
     const bool switched_off = old && old->enabled && !alarm.enabled;
-    const auto id = state_->alarms.put(alarm, state_->zone, state_->ports.clock.utc());
+    const auto id = state_->alarms.put(std::move(alarm), state_->zone, state_->ports.clock.utc());
     if (id) state_->cached_next.reset();
     if (id && switched_off) state_->end_alarm(*id);
     state_->changed = true;

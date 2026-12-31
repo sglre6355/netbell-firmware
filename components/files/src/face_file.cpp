@@ -233,18 +233,25 @@ bool read_description(const cJSON *json, const Source &file, std::size_t images_
            read_layers(json, face) && fits_memory(face);
 }
 
-}  // namespace
-
-std::optional<FaceDescription> read_face(const Source &file) {
+std::optional<std::size_t> read_header(const Source &file, std::size_t total) {
     std::array<std::uint8_t, kMagic.size()> magic;
     if (!file.read(0, magic) ||
         !std::ranges::equal(magic, kMagic, {}, {}, [](char c) { return static_cast<std::uint8_t>(c); })) {
         return std::nullopt;
     }
-    const auto description_size = file.read_number(kDescriptionSizeAt);
-    if (file.read_number(kSizeAt) != file.size() || !description_size || *description_size > kLongestDescription) {
+    const auto length = file.read_number(kDescriptionSizeAt);
+    if (total < kDescriptionAt || file.read_number(kSizeAt) != total || !length || !*length ||
+        *length > kLongestDescription || *length > total - kDescriptionAt) {
         return std::nullopt;
     }
+    return *length;
+}
+
+}  // namespace
+
+std::optional<FaceDescription> read_face(const Source &file) {
+    const auto description_size = read_header(file, file.size());
+    if (!description_size) return std::nullopt;
     std::vector<std::uint8_t> text(*description_size);
     if (!file.read(kDescriptionAt, text) || !has_right_crc(file)) return std::nullopt;
 
@@ -261,7 +268,7 @@ std::optional<FaceDescription> read_face(const Source &file) {
 
 bool may_be_face(std::string_view start, std::size_t size) {
     const std::span bytes(reinterpret_cast<const std::uint8_t *>(start.data()), start.size());
-    return start.starts_with(kMagic) && MemorySource(bytes).read_number(kSizeAt) == size;
+    return read_header(MemorySource(bytes), size).has_value();
 }
 
 Bytes make_face(std::string_view description) {

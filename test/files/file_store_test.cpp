@@ -150,6 +150,24 @@ TEST_CASE_FIXTURE(StoreFixture, "a file of the wrong kind does not even touch th
     CHECK(status.has_sound);
 }
 
+TEST_CASE_FIXTURE(StoreFixture, "reject a damaged small face or impossible header before erasing the old face") {
+    const std::string original = face_file("original");
+    REQUIRE(upload(FileKind::Face, original) == "ok");
+    const int steps = flash.steps;
+    const auto status_before = status;
+    std::string small = face_file("small", 0);
+    REQUIRE(small.size() < Flash::kSectorSize);
+    small.back() ^= 1;
+    CHECK(upload(FileKind::Face, small, 7) == "file");
+    std::string big = face_file("big");
+    big[14] = 1;  // a description over 64 KB
+    CHECK(upload(FileKind::Face, big) == "file");
+    CHECK(flash.steps == steps);
+    CHECK(status == status_before);
+    start();
+    CHECK(to_text(store->face()->file) == original);
+}
+
 TEST_CASE_FIXTURE(StoreFixture, "an upload that breaks off leaves the old face") {
     const std::string good = face_file("good", 50'000);
     REQUIRE(upload(FileKind::Face, good) == "ok");

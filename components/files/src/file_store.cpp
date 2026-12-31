@@ -207,13 +207,19 @@ std::expected<bool, const char *> FileStore::Upload::add(std::string_view piece)
     piece.remove_prefix(to_start.size());
     if (start_.size() < start_size) return false;
 
+    // Small files fit entirely in the first sector buffer. Check even the CRC and
+    // layers before erasing anything, so a bad file cannot cost a full face rewrite.
+    if (size_ <= kSectorSize) {
+        is_over_ = true;
+        return finish();
+    }
     // The old file stays until it is clear that the new one is of the right kind.
     if (!had_start) {
         if (!(kind_ == FileKind::Face ? may_be_face : may_be_sound)(start_, size_)) return refuse("file");
         if (!start_writing()) return refuse("storage");
     }
     if (!write(piece)) return refuse("storage");
-    if (written_ < std::max(size_, kSectorSize)) return false;
+    if (written_ < size_) return false;
     is_over_ = true;
     return finish();
 }
@@ -246,6 +252,7 @@ std::expected<bool, const char *> FileStore::Upload::finish() {
     const UploadSource file(start_, store_.flash_, part);
     const auto face = kind_ == FileKind::Face ? read_face(file) : std::nullopt;
     if (!face && !(kind_ == FileKind::Sound && read_sound(file))) return std::unexpected("file");
+    if (size_ <= kSectorSize && !start_writing()) return std::unexpected("storage");
     if (!store_.flash_.write(part.offset, to_bytes(start_))) return std::unexpected("storage");
     is_complete_ = true;
     old_face_.reset();

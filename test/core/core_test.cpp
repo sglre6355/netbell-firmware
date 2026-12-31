@@ -186,6 +186,27 @@ TEST_CASE("20 seconds ask for a reset, and another press within 10 seconds confi
     }
 }
 
+TEST_CASE("a press confirmed on the reset deadline is too late") {
+    Simulation sim;
+    sim.button_down = true;
+    sim.run(20.06);  // debounced at 60 ms
+    REQUIRE(sim.core->view().hint == Hint::ConfirmReset);
+    sim.button_down = false;
+    sim.run(9.94);
+    sim.button_down = true;
+    sim.run(0.06);
+    CHECK(sim.system.resets == 0);
+    CHECK(sim.core->view().hint == Hint::HoldForSetup);
+}
+
+TEST_CASE("releasing exactly at 20 seconds asks for confirmation instead of starting setup") {
+    Simulation sim;
+    sim.hold(20);
+    CHECK(sim.core->view().hint == Hint::ConfirmReset);
+    CHECK_FALSE(sim.core->view().setup_mode);
+    CHECK(sim.system.resets == 0);
+}
+
 TEST_CASE("holding on after a press that stopped the bell or ended setup mode does nothing") {
     Simulation sim;
     SUBCASE("bell") { sim.core->ring(30); }

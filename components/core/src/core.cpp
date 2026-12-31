@@ -215,17 +215,18 @@ Core::~Core() = default;
 
 void Core::tick(bool button_down, bool switch_on) {
     State &s = *state_;
+    if (s.reset_question_ends && s.now() >= *s.reset_question_ends) s.reset_question_ends.reset();
     s.slide_switch.update(switch_on);
     if (s.button.update(button_down)) {
         if (s.button.state()) {
             s.on_press();
         } else {
+            if (s.press) s.on_hold();  // a threshold can fall exactly on the release tick
             if (s.hint() == Hint::ReleaseForSetup) start_setup_mode();
             s.press.reset();
         }
     }
     if (s.press) s.on_hold();
-    if (s.reset_question_ends && s.now() >= *s.reset_question_ends) s.reset_question_ends.reset();
     if (s.setup_ends && s.now() >= *s.setup_ends) s.setup_ends.reset();
     s.advance();
 

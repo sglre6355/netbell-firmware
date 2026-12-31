@@ -5,6 +5,19 @@ without a firmware update. A new file replaces the old one. Collections of faces
 app, a separate project that also makes the files. Until it exists,
 [tools/make_file.py](../tools/make_file.py) makes them on a PC.
 
+## Check files before uploading
+
+The [PC test build](build.md#tests) also builds `check_file`. It runs the firmware parsers and
+checks the upload sizes without touching the clock. It reads image headers without decoding the
+pictures. These commands build and check the digital face.
+
+```sh
+tools/make_file.py face faces/digital.json digital.face
+build-test/check_file digital.face
+```
+
+Give it several paths to check a whole collection. It exits with a nonzero status if any file fails.
+
 ## Where they are
 
 Both lie in the partition `spare`, which has 1728 KB:

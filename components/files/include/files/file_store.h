@@ -14,6 +14,10 @@
 
 namespace netbell {
 
+// Capacities of the two parts of the spare partition, in bytes.
+inline constexpr std::size_t kMaxFaceSize = 1280 * 1024;
+inline constexpr std::size_t kMaxSoundSize = 448 * 1024;
+
 // The part of the flash that holds the files
 class Flash {
 public:

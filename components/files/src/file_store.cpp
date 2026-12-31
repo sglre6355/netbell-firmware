@@ -10,8 +10,8 @@ namespace {
 struct Part {
     std::size_t offset, size;
 };
-constexpr Part kFacePart = {0, 1280 * 1024};
-constexpr Part kSoundPart = {1280 * 1024, 448 * 1024};
+constexpr Part kFacePart = {0, kMaxFaceSize};
+constexpr Part kSoundPart = {kMaxFaceSize, kMaxSoundSize};
 constexpr Part part_of(FileKind kind) { return kind == FileKind::Face ? kFacePart : kSoundPart; }
 
 constexpr std::size_t kSectorSize = Flash::kSectorSize;

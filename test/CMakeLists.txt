@@ -79,16 +79,23 @@ target_link_libraries(updater_tests PRIVATE simulation core test_main)
 target_compile_options(updater_tests PRIVATE ${warnings})
 
 include(../components/files/sources.cmake)
+add_library(files ${files_sources})
+target_include_directories(files PUBLIC ../components/files/include)
+target_link_libraries(files PUBLIC core PRIVATE cjson)
+target_compile_options(files PRIVATE ${warnings})
+
+add_executable(check_file ../tools/check_file.cpp)
+target_link_libraries(check_file PRIVATE files)
+target_compile_options(check_file PRIVATE ${warnings})
+
 add_executable(files_tests
-    ${files_sources}
     files/face_file_test.cpp
     files/file_store_test.cpp
     files/sound_file_test.cpp)
-target_include_directories(files_tests PRIVATE ../components/files/include)
 target_compile_definitions(files_tests PRIVATE
     DEFAULT_FACE="${CMAKE_CURRENT_SOURCE_DIR}/../faces/analog.json"
     DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../docs")
-target_link_libraries(files_tests PRIVATE simulation core cjson test_main)
+target_link_libraries(files_tests PRIVATE simulation files test_main)
 target_compile_options(files_tests PRIVATE ${warnings})
 
 enable_testing()
@@ -98,3 +105,9 @@ add_test(NAME core COMMAND core_tests)
 add_test(NAME drivers COMMAND driver_tests)
 add_test(NAME files COMMAND files_tests)
 add_test(NAME updater COMMAND updater_tests)
+
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME check_file COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/files/check_file_test.py
+        $<TARGET_FILE:check_file>)
+endif()

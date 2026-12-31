@@ -7,6 +7,7 @@ namespace netbell {
 //   "full"     there is no room for another alarm
 //   "storage"  the value could not be stored
 //   "sound"    there is no sound to play
+//   "no_snooze"  the clock cannot start a snooze now
 //   "busy"     a file is being uploaded
 struct Refusal {
     const char *reason;

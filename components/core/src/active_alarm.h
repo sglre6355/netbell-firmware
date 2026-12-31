@@ -22,8 +22,9 @@ public:
     bool start_ring(Millis now);
     bool is_over(Millis now) const;
 
-    // Starts a snooze or lets a running one go on. False if there is no snooze left.
-    bool press(Millis now);
+    // A snooze cannot be extended while it is running.
+    std::optional<int> snooze_minutes(Millis now) const;
+    bool start_snooze(Millis now);
 
     // How long the snooze still lasts, or empty if there is none
     std::optional<Millis> snooze_left(Millis now) const;

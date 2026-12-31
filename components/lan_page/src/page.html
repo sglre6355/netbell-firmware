@@ -55,6 +55,7 @@
     <dl id="status"></dl>
     <button id="ring">試しに鳴らす</button>
     <button id="stop">止める</button>
+    <button id="snooze" hidden></button>
   </section>
 
   <section>
@@ -153,6 +154,7 @@ const PROBLEMS = {
   full: 'アラームは50個までです。',
   storage: '保存できませんでした。',
   sound: '音声がまだありません。',
+  no_snooze: '今はスヌーズを使えません。',
   busy: 'ほかのファイルを受信中です。少し待ってからもう一度試してください。',
   file: 'このファイルは使えません。時計用に変換したファイルを選んでください。',
 };
@@ -265,6 +267,8 @@ async function loadStatus() {
   if (active !== null) {
     active = `${active || '(名前なし)'} ${status.snooze_until ? `${clockText(status.snooze_until)}までスヌーズ` : ''}`;
   }
+  $('snooze').hidden = !status.snooze_minutes;
+  if (status.snooze_minutes) $('snooze').textContent = `スヌーズ（${status.snooze_minutes}分）`;
   showRows($('status'), [
     ['時刻', status.time ? `${dateText(status.time)} ${clockText(status.time)}` : 'まだ分かりません'],
     ['次のアラーム', next ? `${dateText(next.time)} ${clockText(next.time)} ${next.name}` : 'なし'],
@@ -295,6 +299,16 @@ $('ring').onclick = act(async () => {
   if (!status.switch) say('スイッチがOFFなので、ベルは鳴りません。');
 });
 $('stop').onclick = act(() => ask({op: 'stop'}));
+$('snooze').onclick = act(async () => {
+  $('snooze').disabled = true;
+  try {
+    await ask({op: 'snooze'});
+    $('snooze').hidden = true;
+    await refresh();
+  } finally {
+    $('snooze').disabled = false;
+  }
+});
 
 // Face and sound. The clock takes only files that are ready for it, see docs/clock-faces.md of the firmware.
 

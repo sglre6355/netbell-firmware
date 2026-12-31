@@ -68,6 +68,7 @@ struct View {
     std::optional<NextAlarm> next_alarm;
     std::optional<std::string> active_alarm;  // its name
     std::optional<std::tm> snooze_until;
+    std::optional<int> snooze_minutes;  // duration offered now, empty if unavailable
     bool ringing = false;
     bool playing_sound = false;  // the uploaded file, not setup tones
     bool switch_on = false;
@@ -105,6 +106,7 @@ public:
     void ring_command(std::string_view command);
     void ring(std::int64_t seconds);
     void stop();
+    std::expected<void, Refusal> snooze();
 
     // The uploaded sound. A command is "play" or "stop", anything else is ignored. While the bell rings or
     // the switch is off, nothing plays.

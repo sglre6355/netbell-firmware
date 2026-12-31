@@ -86,6 +86,7 @@ struct Core::State {
     }
     void start_ring(std::int64_t seconds);
     void save_active_alarm();
+    bool snooze();
     void end_alarm();
     void end_alarm(int id);
     void on_press();
@@ -174,15 +175,25 @@ void Core::State::end_alarm(int id) {
     end_alarm();
 }
 
+bool Core::State::snooze() {
+    if (!active || !active->start_snooze(now())) return false;
+    bell.stop();
+    stop_sound();
+    save_active_alarm();
+    changed = true;
+    return true;
+}
+
 void Core::State::on_press() {
     press = {now(), Press::Use::Nothing};
     if (bell.ringing() || active) {
+        if (active) {
+            press->use = Press::Use::EndsAlarm;
+            if (snooze()) return;
+        }
         bell.stop();
         stop_sound();
-        if (!active) return;
-        press->use = Press::Use::EndsAlarm;
-        if (active->press(now())) save_active_alarm();
-        else end_alarm();
+        if (active && !active->snooze_left(now())) end_alarm();
     } else if (ports.speaker.playing_file()) {
         stop_sound();
     } else if (reset_question_ends) {
@@ -268,6 +279,12 @@ void Core::stop() {
     state_->advance();
     state_->bell.stop();
     state_->end_alarm();
+}
+
+std::expected<void, Refusal> Core::snooze() {
+    state_->advance();
+    if (!state_->snooze()) return std::unexpected(Refusal{"no_snooze"});
+    return {};
 }
 
 void Core::sound_command(std::string_view command) {
@@ -389,7 +406,10 @@ View Core::view() const {
         }
     }
     if (s.active && s.active->snooze_left(s.now())) view.snooze_until = s.zone.local(s.saved_round_start);
-    if (s.active) view.active_alarm = s.active->alarm().name;
+    if (s.active) {
+        view.active_alarm = s.active->alarm().name;
+        view.snooze_minutes = s.active->snooze_minutes(s.now());
+    }
     view.ringing = s.bell.ringing();
     view.playing_sound = s.ports.speaker.playing_file();
     view.switch_on = s.slide_switch.state();

@@ -41,11 +41,13 @@ rings for 30 seconds, rests for 30 seconds, and gives up after five rings.
 |---|---|
 | Press the button, while it rings or rests | The bell stops at once, and the snooze starts. Without a snooze, or with none left, the alarm ends. |
 | Press the button during a snooze | The snooze goes on. |
+| Choose スヌーズ on the LAN page or send `snooze` over BLE | Start a snooze if one is available. Otherwise leave the alarm and bell alone. |
 | Hold the button for 3 seconds, at any of these times | The alarm ends. |
 | Turn the slide switch off, or send `stop` | The alarm ends. |
 
 After a snooze the alarm starts again with its full number of rings. The display shows when the
-snooze ends.
+snooze ends. The LAN page offers the configured number of minutes only while another snooze is
+available. The button and the network commands share the same allowance.
 
 ## Rules
 

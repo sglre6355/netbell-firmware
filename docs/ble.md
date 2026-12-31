@@ -82,6 +82,7 @@ The field `op` names what to do:
 | `delete_alarm` | `id` | |
 | `ring` | `seconds` | |
 | `stop` | | |
+| `snooze` | | |
 | `play_sound` | | |
 | `stop_sound` | | |
 | `reset_face` | | |
@@ -97,6 +98,7 @@ why:
 | `id` | There is no alarm with this ID |
 | `full` | There are 50 alarms already |
 | `sound` | There is no sound to play |
+| `no_snooze` | No alarm is active, it is already snoozing, or it has no snoozes available |
 | `storage` | The clock could not store the change. If the request has several settings, some of them may have changed all the same |
 
 ```json
@@ -154,6 +156,10 @@ again. Read it on every new connection too, because the number starts over at bo
 `ring` rings for this many `seconds`, but never for more than 30. `stop` stops the bell and ends an
 active alarm. While the slide switch is off, the clock accepts `ring` but stays silent.
 
+`snooze` stops the bell and postpones the next round of an active alarm for its configured number of
+minutes. It also works between rings. If no snooze is available it leaves the bell and alarm alone.
+Repeating the command during a snooze cannot extend it.
+
 `play_sound` plays the uploaded sound once, and `stop_sound` stops it. The clock also accepts
 `play_sound` while the bell rings or the slide switch is off, but stays silent. `reset_face` brings
 back the default face.
@@ -166,6 +172,7 @@ back the default face.
 | `next_alarm` | `null`, or an object with `time` and `name` |
 | `active_alarm` | name of the active alarm, or `null` |
 | `snooze_until` | local time, or `null` |
+| `snooze_minutes` | length of the snooze available now, or `null` when `snooze` would be refused |
 | `alarm_revision` | changes when the alarm list changes, even for a disabled alarm |
 | `ringing` | whether the bell rings |
 | `switch` | whether the slide switch is on |

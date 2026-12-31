@@ -23,9 +23,13 @@ bool ActiveAlarm::is_over(Millis now) const {
     return rings_done_ == alarm_.rings && now >= round_start_ + (last_ring + alarm_.ring_seconds) * kSecond;
 }
 
-bool ActiveAlarm::press(Millis now) {
-    if (snooze_left(now)) return true;
-    if (!alarm_.snooze || snoozes_used_ >= alarm_.snoozes) return false;
+std::optional<int> ActiveAlarm::snooze_minutes(Millis now) const {
+    if (!alarm_.snooze || snoozes_used_ >= alarm_.snoozes || snooze_left(now)) return std::nullopt;
+    return alarm_.snooze_minutes;
+}
+
+bool ActiveAlarm::start_snooze(Millis now) {
+    if (!snooze_minutes(now)) return false;
     ++snoozes_used_;
     rings_done_ = 0;
     round_start_ = now + alarm_.snooze_minutes * 60 * kSecond;

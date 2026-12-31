@@ -174,6 +174,8 @@ Answer get_status(Core &core, const cJSON *) {
     }
     add(status, "active_alarm", view.active_alarm);
     add(status, "snooze_until", view.snooze_until);
+    if (view.snooze_minutes) cJSON_AddNumberToObject(status, "snooze_minutes", *view.snooze_minutes);
+    else cJSON_AddNullToObject(status, "snooze_minutes");
     cJSON_AddNumberToObject(status, "alarm_revision", core.alarm_revision());
     cJSON_AddBoolToObject(status, "ringing", view.ringing);
     cJSON_AddBoolToObject(status, "switch", view.switch_on);
@@ -261,6 +263,11 @@ Answer stop(Core &core, const cJSON *) {
     return make_answer();
 }
 
+Answer snooze(Core &core, const cJSON *) {
+    if (const auto result = core.snooze(); !result) return std::unexpected(result.error().reason);
+    return make_answer();
+}
+
 Answer play_sound(Core &core, const cJSON *) {
     if (const auto result = core.play_sound(); !result) return std::unexpected(result.error().reason);
     return make_answer();
@@ -284,7 +291,7 @@ constexpr Operation kOperations[] = {
     {"get_status", get_status}, {"get_settings", get_settings}, {"set_settings", set_settings},
     {"get_alarms", get_alarms}, {"put_alarm", put_alarm},       {"delete_alarm", delete_alarm},
     {"ring", ring},             {"stop", stop},                 {"play_sound", play_sound},
-    {"stop_sound", stop_sound}, {"reset_face", reset_face},
+    {"stop_sound", stop_sound}, {"reset_face", reset_face},     {"snooze", snooze},
 };
 
 Answer carry_out(Core &core, std::string_view request) {

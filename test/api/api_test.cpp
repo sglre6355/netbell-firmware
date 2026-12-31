@@ -195,6 +195,49 @@ TEST_CASE_FIXTURE(Client, "the default face can be brought back") {
     CHECK(files.resets == 1);
 }
 
+TEST_CASE_FIXTURE(Client, "only an available snooze can be started by a command") {
+    const auto snooze = [&] { return ask(R"({"op":"snooze"})"); };
+    const auto status = [&] { return ask(R"({"op":"get_status"})"); };
+    CHECK(snooze() == refused("no_snooze"));
+    core->ring(10);
+    CHECK(snooze() == refused("no_snooze"));
+    CHECK(motor.running);
+    put(R"({"hour":6,"minute":1,"snooze_minutes":2,"snoozes":1})");
+    run(65);
+    REQUIRE(motor.running);
+    CHECK(status().contains(R"("snooze_minutes":2)"));
+    CHECK(snooze() == kDone);
+    CHECK_FALSE(motor.running);
+    CHECK(status().contains(R"("snooze_until":"2026-12-28T06:03:05","snooze_minutes":null)"));
+    run(10);
+    CHECK(snooze() == refused("no_snooze"));
+    restart();
+    run_until("06:03:05");
+    REQUIRE(motor.running);
+    CHECK(snooze() == refused("no_snooze"));
+    CHECK(motor.running);
+    CHECK(core->view().active_alarm);
+    CHECK_FALSE(core->view().snooze_minutes);
+}
+
+TEST_CASE_FIXTURE(Client, "a snooze command works between rings and respects the alarm's setting") {
+    Alarm wake = Simulation::at(6, 1);
+    SUBCASE("enabled") {
+        add(wake);
+        run(100);
+        REQUIRE_FALSE(motor.running);
+        CHECK(ask(R"({"op":"snooze"})") == kDone);
+        CHECK(core->view().snooze_until);
+    }
+    SUBCASE("disabled") {
+        wake.snooze = false;
+        add(wake);
+        run(65);
+        CHECK(ask(R"({"op":"snooze"})") == refused("no_snooze"));
+        CHECK(motor.running);
+    }
+}
+
 TEST_CASE_FIXTURE(Client, "the status shows what the clock is doing") {
     put(R"({"hour":7,"minute":0,"name":"起床","schedule":"weekdays","weekdays":[1]})");
     core->report(WifiStatus{true, "192.0.2.7", -61});
@@ -204,7 +247,7 @@ TEST_CASE_FIXTURE(Client, "the status shows what the clock is doing") {
     press();
     CHECK(ask(R"({"op":"get_status"})") ==
           R"({"status":{"time":"2026-12-28T07:00:10","next_alarm":{"time":"2027-01-04T07:00:00","name":"起床"},)"
-          R"("active_alarm":"起床","snooze_until":"2026-12-28T07:05:10","alarm_revision":1,)"
+          R"("active_alarm":"起床","snooze_until":"2026-12-28T07:05:10","snooze_minutes":null,"alarm_revision":1,)"
           R"("ringing":false,"switch":true,"wifi":true,)"
           R"("address":"192.0.2.7","signal":-61,"mqtt":"connected","face":"海","sound":true,)"
           R"("playing_sound":false,"setup_mode":false,"update_progress":null,"version":"1.0",)"

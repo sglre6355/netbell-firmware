@@ -62,6 +62,10 @@ with tempfile.TemporaryDirectory() as folder:
     for option, value in [("--quality", "0"), ("--seconds", "nan"), ("--name", "x" * 33)]:
         convert("face", source, face, option, value, valid=False)
         assert face.read_bytes() == b"keep"
+    backup = pathlib.Path(folder, "previous.face")
+    backup.hardlink_to(face)
+    convert("face", source, face)
+    assert backup.read_bytes() == b"keep"
 
     try:
         from PIL import Image
@@ -84,6 +88,17 @@ with tempfile.TemporaryDirectory() as folder:
         source.write_text('{"name":"clock","layers":[{"type":"animation","file":"frames.gif"}]}')
         convert("face", source, face)
         assert "3 images" in check(face)
+        original = gif.read_bytes()
+        convert("face", source, gif, valid=False)
+        assert gif.read_bytes() == original
+        photo = pathlib.Path(folder, "photo.png")
+        frames[0].save(photo)
+        source.write_text('{"name":"clock","layers":[{"type":"image","image":"photo.png"}]}')
+        alias = pathlib.Path(folder, "photo-backup.png")
+        alias.hardlink_to(photo)
+        original = photo.read_bytes()
+        convert("face", source, alias, valid=False)
+        assert photo.read_bytes() == alias.read_bytes() == original
 
     if shutil.which("ffmpeg"):
         raw = pathlib.Path(folder, "silence.wav")

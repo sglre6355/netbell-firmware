@@ -14,8 +14,9 @@ tools/make_file.py picture sky.gif sky.face --clock digital --seconds 5 --fps 10
 
 The tool samples one frame at a time and stores repeated images only once. It accepts 1–15 frames
 per second, a square size of 1–480 pixels and JPEG quality from 1 to 95. For sound, install ffmpeg
-and use `tools/make_file.py sound input.wav clock.wav`. Use a separate output path for each
-conversion.
+and use `tools/make_file.py sound input.wav clock.wav`. Choose an output path separate from the
+input and any images referenced by the JSON file. The converter replaces an existing output only
+after writing the new file in full.
 
 ## Check files before uploading
 

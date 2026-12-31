@@ -111,7 +111,7 @@ void Core::State::advance() {
         changed = true;
         if (interrupted_alarm) {
             active = ActiveAlarm::resume(*interrupted_alarm, now(), *utc);
-            if (!active) end_alarm();
+            if (!active || !alarms.find(active->alarm().id)) end_alarm();
             interrupted_alarm.reset();
         }
         const Alarm *due = alarms.due(zone, *utc);

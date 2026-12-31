@@ -93,7 +93,9 @@ std::optional<Alarm> read_alarm(const Record &record) {
     alarm.paused_until = parse_date(record.text("paused_until").value_or(""));
     alarm.snooze = record.number("snooze").value_or(alarm.snooze);
     for (const AlarmNumber &number : kAlarmNumbers) {
-        alarm.*number.value = static_cast<int>(record.number(number.name).value_or(alarm.*number.value));
+        const auto value = record.number(number.name).value_or(alarm.*number.value);
+        if (value < number.min || value > number.max) return std::nullopt;
+        alarm.*number.value = static_cast<int>(value);
     }
     if (find_mistake(alarm)) return std::nullopt;
     return alarm;

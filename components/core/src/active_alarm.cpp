@@ -54,12 +54,21 @@ std::optional<ActiveAlarm> ActiveAlarm::resume(const std::string &text, Millis n
     const Record record(text);
     const auto alarm = read_alarm(record);
     const auto round_start = record.number("round_start");
-    if (!alarm || !round_start) return std::nullopt;
+    const auto id = record.number("id");
+    const auto rings = record.number("rings_done");
+    const auto snoozes = record.number("snoozes_used");
+    // Validate before narrowing or walking the list of missed rings. Zero completed rings is
+    // possible only while snoozing. A damaged record must never cause a replay at startup.
+    if (!alarm || !round_start || *round_start < 0 || *round_start >= kEndOfCalendar ||
+        !id || *id < 1 || *id > kMaxAlarms || !rings || *rings < 0 || *rings >= alarm->rings ||
+        !snoozes || *snoozes < 0 || *snoozes > alarm->snoozes || (*rings == 0 && *snoozes == 0)) {
+        return std::nullopt;
+    }
 
     ActiveAlarm active(*alarm, now);
-    active.alarm_.id = static_cast<int>(record.number("id").value_or(0));
-    active.rings_done_ = static_cast<int>(record.number("rings_done").value_or(0));
-    active.snoozes_used_ = static_cast<int>(record.number("snoozes_used").value_or(0));
+    active.alarm_.id = static_cast<int>(*id);
+    active.rings_done_ = static_cast<int>(*rings);
+    active.snoozes_used_ = static_cast<int>(*snoozes);
 
     // Rings that were due too long ago are left out. A later one that was missed starts now.
     const auto next_ring = [&] { return *round_start + active.rings_done_ * active.period(); };

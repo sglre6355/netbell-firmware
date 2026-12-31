@@ -8,6 +8,8 @@
 
 namespace netbell {
 
+inline constexpr Seconds kEndOfCalendar = 253402300800;  // 10000-01-01 UTC, beyond four-digit dates
+
 // The name of the first field that does not fit, or nullptr
 const char *find_mistake(const Alarm &alarm);
 

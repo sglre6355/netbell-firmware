@@ -29,7 +29,9 @@ AlarmBook::AlarmBook(Storage &storage) : storage_(storage) {
         auto alarm = read_alarm(record);
         if (!alarm) continue;
         alarm->id = id;
-        entries_[id] = {*alarm, record.number("settled")};
+        auto settled = record.number("settled");
+        if (settled && (*settled < 0 || *settled >= kEndOfCalendar)) settled.reset();
+        entries_[id] = {*alarm, settled};
     }
 }
 

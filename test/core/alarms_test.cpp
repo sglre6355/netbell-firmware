@@ -867,6 +867,36 @@ TEST_CASE("a ring that was due more than 5 minutes ago is not made up for") {
     CHECK(sim.storage.values.count("active_alarm") == 0);
 }
 
+TEST_CASE("an invalid interrupted alarm cannot ring or hold up the next startup") {
+    Simulation sim;
+    sim.add(Simulation::on_weekdays(6, 1));
+    sim.run(60);
+    REQUIRE(sim.motor.running);
+    auto &record = sim.storage.values.at("active_alarm");
+    SUBCASE("negative ring counter") { record += "rings_done=-2147483648\n"; }
+    SUBCASE("impossible snooze") { record += "snoozes_used=11\n"; }
+    SUBCASE("narrowing would give a valid hour") { record += "hour=4294967302\n"; }
+    SUBCASE("timestamp outside the calendar") { record += "round_start=9223372036854775807\n"; }
+    SUBCASE("power cut between deleting an alarm and clearing its active state") {
+        sim.storage.values.erase("alarm1");
+    }
+    sim.restart();
+    CHECK_FALSE(sim.core->view().active_alarm);
+    CHECK_FALSE(sim.storage.values.contains("active_alarm"));
+    sim.run(70);
+    CHECK_FALSE(sim.motor.running);
+}
+
+TEST_CASE("a damaged timestamp cannot move the next weekday alarm out of the calendar") {
+    Simulation sim;
+    sim.add(Simulation::on_weekdays(6, 1));
+    sim.storage.values.at("alarm1") += "settled=9223372036854775807\n";
+    sim.restart();
+    REQUIRE(sim.core->view().next_alarm);
+    sim.run(60);
+    CHECK(sim.motor.running);
+}
+
 TEST_CASE("a clock that crashes while ringing does not repeat the ring forever") {
     Simulation sim;
     Alarm alarm = Simulation::at(7, 0);

@@ -12,7 +12,7 @@ namespace {
 // Like the real one: erased bits are 1, and writing can only turn them into 0.
 struct FakeFlash : Flash {
     bool read(std::size_t offset, std::span<std::uint8_t> buffer) const override {
-        if (fail_reads) return false;
+        if (fail_reads || offset == fail_offset) return false;
         REQUIRE(offset + buffer.size() <= bytes.size());
         std::copy_n(bytes.begin() + static_cast<long>(offset), buffer.size(), buffer.begin());
         return true;
@@ -44,6 +44,7 @@ struct FakeFlash : Flash {
     std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(1728 * 1024, 0xFF);
     int steps = 0;
     bool fail_reads = false;
+    std::size_t fail_offset = 1728 * 1024;
     int steps_left = -1;  // the last one no longer works, and nothing after it. Or never.
 };
 
@@ -101,6 +102,38 @@ TEST_CASE_FIXTURE(StoreFixture, "a new face is used at once and after a restart"
     start();
     CHECK(status.face == "sea");
     CHECK(to_text(store->face()->file) == file);
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "read failures at startup leave a valid face in flash") {
+    const auto original = face_file("sea");
+    REQUIRE(upload(FileKind::Face, original) == "ok");
+    const int before = flash.steps;
+    SUBCASE("cannot read the file size") { flash.fail_offset = 4; }
+    SUBCASE("cannot read a block while checking the CRC") { flash.fail_offset = 12 + 4096; }
+    start();
+    CHECK(status.face == "default");
+    CHECK(flash.steps == before);
+    flash.fail_offset = flash.bytes.size();
+    REQUIRE(store->face());
+    CHECK(to_text(store->face()->file) == original);
+    CHECK(status.face == "sea");
+    start();
+    CHECK(status.face == "sea");
+    CHECK(flash.steps == before);
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "a display fallback must never be used as the backup for an upload") {
+    REQUIRE(upload(FileKind::Face, face_file("sea")) == "ok");
+    start();
+    const int before = flash.steps;
+    flash.fail_reads = true;
+    CHECK(store->face()->description.name == "default");
+    CHECK(upload(FileKind::Face, face_file("another")) == "storage");
+    CHECK(flash.steps == before);
+    flash.fail_reads = false;
+    CHECK(store->face()->description.name == "sea");
+    CHECK(upload(FileKind::Face, face_file("another")) == "ok");
+    CHECK(status.face == "another");
 }
 
 TEST_CASE_FIXTURE(StoreFixture, "files of any size arrive in pieces of any size") {
@@ -340,6 +373,18 @@ TEST_CASE_FIXTURE(StoreFixture, "two crashes in a row, each soon after the start
     REQUIRE(upload(FileKind::Face, face_file("a")) == "ok");
     start(true);
     CHECK(status.face == "a");
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "a damaged crash counter cannot trigger an early face reset") {
+    REQUIRE(upload(FileKind::Face, face_file("sea")) == "ok");
+    for (const char *value : {"2147483647", "1 extra", "-9", "2"}) {
+        storage.values["face_crashes"] = value;
+        start(true);
+        CHECK(status.face == "sea");
+        CHECK(storage.values["face_crashes"] == "1");
+    }
+    start(true);
+    CHECK(status.face == "default");
 }
 
 TEST_CASE_FIXTURE(StoreFixture, "crashes that are not in a row or come late do not count") {

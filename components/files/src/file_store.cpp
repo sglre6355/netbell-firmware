@@ -17,7 +17,6 @@ constexpr Part part_of(FileKind kind) { return kind == FileKind::Face ? kFacePar
 constexpr std::size_t kSectorSize = Flash::kSectorSize;
 
 constexpr std::string_view kRanLong = "ran long";
-constexpr int kMostCrashes = 2;
 
 std::span<const std::uint8_t> to_bytes(std::string_view text) {
     return {reinterpret_cast<const std::uint8_t *>(text.data()), text.size()};
@@ -28,24 +27,25 @@ std::size_t whole_sectors(std::size_t size) { return (size + kSectorSize - 1) / 
 class FlashSource : public Source {
 public:
     FlashSource(const Flash &flash, Part part) : flash_(flash), part_(part) {}
+    // A stored file claims its size at offset 4. A WAV omits its first eight bytes from that count.
+    FlashSource(const Flash &flash, FileKind kind) : FlashSource(flash, part_of(kind)) {
+        const std::size_t claimed = read_number(4).value_or(0);
+        const std::size_t extra = kind == FileKind::Sound ? 8 : 0;
+        part_.size = claimed <= part_.size - extra ? claimed + extra : 0;
+    }
     std::size_t size() const override { return part_.size; }
+    bool read_failed() const { return read_failed_; }
 
 private:
     bool do_read(std::size_t offset, std::span<std::uint8_t> buffer) const override {
-        return flash_.read(part_.offset + offset, buffer);
+        if (flash_.read(part_.offset + offset, buffer)) return true;
+        read_failed_ = true;
+        return false;
     }
     const Flash &flash_;
-    const Part part_;
+    Part part_;
+    mutable bool read_failed_ = false;
 };
-
-// The file in this part of the flash, with the size that it claims to have. Whoever reads it checks the rest.
-FlashSource stored_file(const Flash &flash, FileKind kind) {
-    Part part = part_of(kind);
-    const std::size_t claimed = FlashSource(flash, part).read_number(4).value_or(0);
-    const std::size_t extra = kind == FileKind::Sound ? 8 : 0;  // WAV files do not count their first 8 bytes
-    part.size = claimed <= part.size - extra ? claimed + extra : 0;
-    return {flash, part};
-}
 
 // Like a file in the flash, but its first sector is still in memory.
 class UploadSource : public Source {
@@ -65,6 +65,7 @@ private:
 
 // The first sector comes last, as in an upload.
 bool write_file(Flash &flash, FileKind kind, std::span<const std::uint8_t> file) {
+    if (file.empty()) return false;
     const std::size_t offset = part_of(kind).offset;
     const auto start = file.first(std::min(file.size(), kSectorSize));
     const auto rest = file.subspan(start.size());
@@ -85,18 +86,26 @@ FileStore::FileStore(Flash &flash, Storage &storage, std::string_view default_fa
 
 void FileStore::start(bool after_crash) {
     const std::string before = storage_.load(kCrashesKey).value_or("0");
-    int crashes = !after_crash || before == kRanLong ? 0 : std::atoi(before.c_str()) + 1;
-    const bool face_is_suspect = crashes >= kMostCrashes;
-    if (face_is_suspect) crashes = 0;
-    if (before != std::to_string(crashes)) storage_.save(kCrashesKey, std::to_string(crashes));
+    const bool short_run = after_crash && before != kRanLong;
+    const bool face_is_suspect = short_run && before == "1";  // two short runs in a row
+    const char *crashes = short_run && !face_is_suspect ? "1" : "0";
+    if (before != crashes) storage_.save(kCrashesKey, crashes);
 
-    auto description = face_is_suspect ? std::nullopt : read_face(stored_file(flash_, FileKind::Face));
-    if (!description) {
-        face_ = default_face();
-        write_file(flash_, FileKind::Face, face_->file.span());
+    const FlashSource stored(flash_, FileKind::Face);
+    const auto description = face_is_suspect ? std::nullopt : read_face(stored);
+    if (description) {
+        status_.face = description->name;
+    } else {
+        const auto fallback = default_face();
+        status_.face = fallback->description.name;
+        // A failed read says nothing about the validity of the file. Leave it for another try.
+        if (face_is_suspect || !stored.read_failed()) {
+            face_ = fallback;
+            write_file(flash_, FileKind::Face, face_->file.span());
+        }
     }
-    status_ = {description ? description->name : face_->description.name, 1,
-               read_sound(stored_file(flash_, FileKind::Sound)).has_value()};
+    status_.face_version = 1;
+    status_.has_sound = read_sound(FlashSource(flash_, FileKind::Sound)).has_value();
 }
 
 void FileStore::has_run_long() { storage_.save(kCrashesKey, std::string(kRanLong)); }
@@ -114,14 +123,18 @@ void FileStore::tell() {
 std::shared_ptr<const Face> FileStore::face() {
     const std::lock_guard lock(mutex_);
     if (!face_) face_ = load_face();
+    if (!face_) return default_face();
+    if (status_.face != face_->description.name) {
+        status_.face = face_->description.name;
+        tell();
+    }
     return face_;
 }
 
-// The default face also helps out if there is not enough memory for the stored one.
 std::shared_ptr<const Face> FileStore::load_face() const {
-    Bytes file = read_all(stored_file(flash_, FileKind::Face));
+    Bytes file = read_all(FlashSource(flash_, FileKind::Face));
     auto description = read_face(MemorySource(file.span()));
-    if (!description) return default_face();
+    if (!description) return nullptr;
     return std::make_shared<Face>(std::move(file), *std::move(description));
 }
 
@@ -138,7 +151,7 @@ std::shared_ptr<const SoundFile> FileStore::sound() {
 
 std::shared_ptr<const SoundFile> FileStore::load_sound() {
     if (auto sound = sound_.lock()) return sound;
-    Bytes file = read_all(stored_file(flash_, FileKind::Sound));
+    Bytes file = read_all(FlashSource(flash_, FileKind::Sound));
     const auto data = read_sound(MemorySource(file.span()));
     if (!data) return nullptr;
     auto sound = std::make_shared<SoundFile>(std::move(file), *data);
@@ -235,7 +248,10 @@ std::expected<bool, const char *> FileStore::Upload::add(std::string_view piece)
 
 bool FileStore::Upload::start_writing() {
     if (kind_ == FileKind::Face) {
-        old_face_ = store_.face();  // in memory until this upload is over
+        const std::lock_guard lock(store_.mutex_);
+        if (!store_.face_) store_.face_ = store_.load_face();
+        old_face_ = store_.face_;
+        if (!old_face_) return false;
     } else {
         // The speaker can still start playing the old sound while its flash is being replaced.
         const std::lock_guard lock(store_.mutex_);

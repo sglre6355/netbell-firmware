@@ -47,6 +47,8 @@ Both lie in the partition `spare`, which has 1728 KB:
   images, so it is small. It is [faces/analog.json](../faces/analog.json).
 - If the partition holds no valid face, the firmware writes the default face there. This happens at
   the first start, after a factory reset, and after a power cut during an upload.
+- If the flash cannot be read, the default face is available from memory. The clock leaves the saved
+  face alone so it can try again. It also refuses to replace a face it cannot back up.
 - There is no default sound. A factory reset erases the sound.
 - The firmware reads the face into PSRAM and draws from there, because it cannot wait for the flash
   while something else is written to it. It does the same with a sound before it plays.

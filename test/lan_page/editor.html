@@ -38,10 +38,11 @@ function handle(command) {
       return {ok: true, alarms};
     case 'put_alarm':
       if (rejectSave) return {ok: false, error: 'storage'};
-      alarms = [{...alarms[0], ...command.alarm, id: 1}];
+      if (command.alarm.id) Object.assign(alarms.find(a => a.id === command.alarm.id), command.alarm);
+      else alarms.push({...command.alarm, id: alarms.length + 1});
       return {ok: true, id: 1};
     case 'delete_alarm':
-      alarms = [];
+      alarms = alarms.filter(a => a.id !== command.id);
       return {ok: true};
     default:
       throw new Error(command.op);
@@ -96,12 +97,26 @@ async function test() {
   await check('literal alarm name', () => find('li').textContent.includes('<b>朝</b>') && !find('li b'));
   click('li button');
   await check('keep disabled', () => !form.enabled.checked);
+  form.elements.name.value = '起床';
+  alarms[0].rings = 8;  // another client edited this field
   rejectSave = true;
   form.requestSubmit();
   await check('error visible in dialog', () => find('#editor').open && !find('#editor-error').hidden);
   rejectSave = false;
   form.requestSubmit();
-  await check('retry', () => !find('#editor').open && !alarms[0].enabled);
+  await check('retry', () => !find('#editor').open && !alarms[0].enabled && find('li').textContent.includes('起床'));
+  await check('keep simultaneous alarm edits', () => alarms[0].rings === 8);
+  click('li button');
+  click('#copy-alarm');
+  await check('prepare a copy', () => find('#delete').hidden && form.rings.value === '8' && alarms.length === 1);
+  form.time.value = '08:30';
+  form.requestSubmit();
+  await check('save an independent copy', () => find('li + li') && alarms[1].hour === 8 && alarms[0].hour === 7);
+  click('li + li button');
+  frame.contentWindow.confirm = () => true;
+  click('#delete');
+  await check('delete copy only', () => !find('li + li') && alarms[0].id === 1);
+  frame.contentWindow.confirm = () => false;
   click('li button');
   click('#delete');
   await check('cancel deletion', () => find('#editor').open && alarms.length === 1);

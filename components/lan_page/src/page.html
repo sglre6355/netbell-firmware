@@ -126,6 +126,7 @@
     <p id="editor-error" role="alert" hidden></p>
     <button>保存</button>
     <button type="button" id="cancel">キャンセル</button>
+    <button type="button" id="copy-alarm">複製</button>
     <button type="button" id="delete">削除</button>
   </form>
 </dialog>
@@ -363,11 +364,11 @@ function showScheduleFields() {
 }
 alarmForm.schedule.onchange = showScheduleFields;
 
-let editedId;  // undefined for a new alarm
+let originalAlarm;  // undefined for new alarms and copies
 
 function edit(alarm) {
   alarmForm.reset();
-  editedId = alarm?.id;
+  originalAlarm = alarm;
   $('editor-title').textContent = alarm ? 'アラームの編集' : 'アラームの追加';
   $('editor-error').hidden = true;
   if (alarm) {
@@ -376,6 +377,7 @@ function edit(alarm) {
     for (const box of alarmForm.weekdays) box.checked = alarm.weekdays.includes(Number(box.value));
   }
   $('delete').hidden = !alarm;
+  $('copy-alarm').hidden = !alarm || $('add').disabled;
   showScheduleFields();
   $('editor').showModal();
   $('editor').scrollTop = 0;
@@ -383,6 +385,15 @@ function edit(alarm) {
 
 $('add').onclick = () => edit();
 $('cancel').onclick = () => $('editor').close();
+$('copy-alarm').onclick = () => {
+  originalAlarm = undefined;
+  $('editor-title').textContent = 'アラームの複製';
+  $('editor-error').hidden = true;
+  $('copy-alarm').hidden = $('delete').hidden = true;
+  alarmForm.time.focus();
+  $('editor').scrollTop = 0;
+};
+
 // Keep errors inside the modal, and only allow one save or deletion at a time.
 let savingAlarm = false;
 $('editor').oncancel = (event) => {
@@ -413,14 +424,21 @@ const changeAlarm = (request) => act(async () => {
 });
 
 $('delete').onclick = changeAlarm(() => {
-  if (confirm('このアラームを削除しますか？')) return {op: 'delete_alarm', id: editedId};
+  if (confirm('このアラームを削除しますか？')) return {op: 'delete_alarm', id: originalAlarm.id};
 });
 
 alarmForm.onsubmit = changeAlarm(() => {
   const {time, ...alarm} = read(alarmForm);
   [alarm.hour, alarm.minute] = time.split(':').map(Number);
   alarm.weekdays = [...alarmForm.weekdays].filter((box) => box.checked).map((box) => Number(box.value));
-  alarm.id = editedId;
+  // A one-time alarm can disable itself while its editor is open. Send only intentional changes.
+  if (originalAlarm) {
+    for (const key of Object.keys(alarm)) {
+      if (JSON.stringify(alarm[key]) === JSON.stringify(originalAlarm[key])) delete alarm[key];
+    }
+    if (!Object.keys(alarm).length) return $('editor').close();
+    alarm.id = originalAlarm.id;
+  }
   return {op: 'put_alarm', alarm};
 });
 

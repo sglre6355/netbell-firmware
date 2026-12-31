@@ -1,7 +1,9 @@
 # Alarms
 
 The clock holds up to 50 alarms. The LAN editor shows how many slots are in use. Editing a disabled
-alarm leaves it disabled unless you check the box to enable it.
+alarm leaves it disabled unless you check the box to enable it. The editor sends only fields you
+changed. To make another alarm with similar settings, choose 複製, edit the copy and save it.
+Cancelling a copy leaves the original alone.
 
 ## Alarm fields
 

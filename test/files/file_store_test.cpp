@@ -208,6 +208,31 @@ TEST_CASE_FIXTURE(StoreFixture, "a power cut at any moment of an upload leaves a
     CHECK(goods >= 1);
 }
 
+TEST_CASE_FIXTURE(StoreFixture, "an incompatible WAV header leaves the previous sound in flash") {
+    const auto original = sound_file();
+    REQUIRE(upload(FileKind::Sound, original) == "ok");
+    const int before = flash.steps;
+    const auto data = chunk("data", std::string(5000, 'x'));
+    for (const auto &format : {wav_format(1), wav_format(0x11, 2), wav_format(0x11, 1, 44100)}) {
+        CHECK(upload(FileKind::Sound, wav(chunk("LIST", "odd") + format + data)) == "file");
+    }
+    CHECK(upload(FileKind::Sound, wav(wav_format())) == "file");
+    CHECK(flash.steps == before);
+    REQUIRE(status.has_sound);
+    start();
+    REQUIRE(store->sound());
+    CHECK(to_text(store->sound()->file) == original);
+}
+
+TEST_CASE_FIXTURE(StoreFixture, "sound headers may cross the first flash sector") {
+    for (const int length : {4050, 4064, 4074, 5000}) {
+        const auto file = wav(chunk("LIST", std::string(length, 'a')) + wav_format() + chunk("data", "abcde"));
+        REQUIRE(upload(FileKind::Sound, file) == "ok");
+        REQUIRE(store->sound());
+        CHECK(to_text(store->sound()->file) == file);
+    }
+}
+
 TEST_CASE_FIXTURE(StoreFixture, "a sound can be replaced, and is gone after an upload that breaks off") {
     const std::string first = sound_file(20'000), second = sound_file(5000);
     REQUIRE(upload(FileKind::Sound, first) == "ok");

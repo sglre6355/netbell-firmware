@@ -27,8 +27,8 @@ Both lie in the partition `spare`, which has 1728 KB:
 A file comes over the [LAN page](requirements.md#lan-page) or [BLE](ble.md#face-and-sound).
 
 1. If the start of the file already shows that it is not valid, the clock refuses it and keeps the
-   old one. Otherwise it writes the file to the partition piece by piece. The old face stays on the
-   display.
+   old one. For example, an incompatible WAV format in the first 4 KB leaves the old sound intact.
+   Otherwise it writes the file to the partition piece by piece. The old face stays on the display.
 2. After the last piece it checks the whole file. A valid face is shown at once, without a restart.
 3. If the file is not valid or the upload breaks off, the clock writes the old face back from PSRAM.
    An old sound is lost in this case.

@@ -1,6 +1,7 @@
 #include "files/sound_file.h"
 
 #include <algorithm>
+#include <expected>
 
 namespace netbell {
 namespace {
@@ -30,32 +31,52 @@ bool has_right_format(const Source &file, std::size_t offset) {
            block_size_and_bits == (kBlockSize | 4 << 16);
 }
 
-}  // namespace
+enum class HeaderError { Invalid, Incomplete };
 
-std::optional<SoundData> read_sound(const Source &file) {
-    if (file.read_number(0) != name("RIFF") || file.read_number(8) != name("WAVE")) return std::nullopt;
-    if (file.read_number(4) != file.size() - 8) return std::nullopt;
+// During upload only the first sector is available. A long metadata chunk may put the format
+// or data header in a later sector, so distinguish missing bytes from a malformed file.
+std::expected<SoundData, HeaderError> inspect(const Source &file, std::size_t total) {
+    constexpr auto invalid = std::unexpected(HeaderError::Invalid);
+    constexpr auto incomplete = std::unexpected(HeaderError::Incomplete);
+    if (total < 12 || file.read_number(0) != name("RIFF") || file.read_number(8) != name("WAVE") ||
+        file.read_number(4) != total - 8) return invalid;
 
-    bool format_is_right = false;
-    for (std::size_t offset = 12; offset < file.size();) {
+    bool have_format = false;
+    for (std::size_t offset = 12; offset < total;) {
+        if (total - offset < 8) return invalid;
+        if (offset + 8 > file.size()) return incomplete;
         const auto chunk = file.read_number(offset);
         const auto size = file.read_number(offset + 4);
         offset += 8;
-        if (!chunk || !size || *size > file.size() - offset) return std::nullopt;
-        if (*chunk == name("fmt ")) format_is_right = *size >= 16 && has_right_format(file, offset);
+        if (!chunk || !size || *size > total - offset) return invalid;
+        if (*chunk == name("fmt ")) {
+            if (have_format || *size < 16) return invalid;
+            if (offset + 16 > file.size()) return incomplete;
+            if (!has_right_format(file, offset)) return invalid;
+            have_format = true;
+        }
         if (*chunk == name("data")) {
             // The last block may be incomplete.
-            if (!format_is_right || *size <= kBlockHeaderSize) return std::nullopt;
+            if (!have_format || *size <= kBlockHeaderSize) return invalid;
             return SoundData{offset, *size};
         }
         offset += *size + *size % 2;
     }
-    return std::nullopt;
+    return invalid;
+}
+
+}  // namespace
+
+std::optional<SoundData> read_sound(const Source &file) {
+    const auto header = inspect(file, file.size());
+    if (!header) return std::nullopt;
+    return *header;
 }
 
 bool may_be_sound(std::string_view start, std::size_t size) {
     const MemorySource source({reinterpret_cast<const std::uint8_t *>(start.data()), start.size()});
-    return size > 8 && source.read_number(0) == name("RIFF") && source.read_number(4) == size - 8;
+    const auto header = inspect(source, size);
+    return header || header.error() == HeaderError::Incomplete;
 }
 
 bool SoundDecoder::fill(std::span<std::int16_t> samples) {

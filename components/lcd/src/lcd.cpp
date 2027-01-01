@@ -5,15 +5,41 @@
 #include <esp_check.h>
 #include <esp_lcd_panel_ops.h>
 #include <esp_lcd_panel_rgb.h>
+#include <esp_private/gdma_link.h>
 #include <esp_rom_sys.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <soc/gpio_struct.h>
 
+#include <cstddef>
 #include <cstdint>
 
 #include "init_sequence.h"
+
+namespace {
+
+bool creating_panel = false;
+
+}  // namespace
+
+extern "C" {
+
+esp_err_t __real_gdma_link_mount_buffers(gdma_link_list_handle_t list, int start,
+                                         const gdma_buffer_mount_config_t *buffers, std::size_t count, int *end);
+
+// The linker lets the panel driver call this one instead. When an interrupt came too late, the driver sends the
+// next picture from a special first line, but does not ask for the interrupt at the end of that line. Then one is
+// always missing, and every later picture is disturbed too, see docs/display.md. So this asks for it.
+esp_err_t __wrap_gdma_link_mount_buffers(gdma_link_list_handle_t list, int start,
+                                         const gdma_buffer_mount_config_t *buffers, std::size_t count, int *end) {
+    if (!creating_panel || count != 1) return __real_gdma_link_mount_buffers(list, start, buffers, count, end);
+    gdma_buffer_mount_config_t first_line = *buffers;
+    first_line.flags.mark_eof = true;
+    return __real_gdma_link_mount_buffers(list, start, &first_line, count, end);
+}
+
+}  // extern "C"
 
 namespace netbell {
 namespace {
@@ -109,7 +135,9 @@ esp_lcd_panel_handle_t start_rgb_output() {
     }
 
     esp_lcd_panel_handle_t panel;
+    creating_panel = true;
     ESP_ERROR_CHECK(esp_lcd_new_rgb_panel(&config, &panel));
+    creating_panel = false;
     ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));
     return panel;
 }

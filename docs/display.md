@@ -98,4 +98,9 @@ this are fine, but do not leave the display on for days.
   while a sound plays, the speaker picks up these bursts. With 10 lines they come at 2.9 kHz and are
   heard as a whine, with one line at 29 kHz, which nobody hears. The price is that an interrupt must
   not be late by more than about 30 µs. Otherwise the picture is disturbed until the next one.
+- **Keep the wrapper around `gdma_link_mount_buffers` in `lcd.cpp`.** After a late interrupt, the
+  driver starts the next picture from a separate DMA descriptor for the first line. ESP-IDF v6.0.2
+  does not set the end mark (EOF) in it, so the interrupt for that line is missing. Without the
+  wrapper, which sets the mark, one late interrupt would disturb all pictures until the clock
+  restarts: the left 55 or so columns would show the content of two rows further up.
 - Keep tests of other init values short. A wrong sequence left a temporary ghost image on the panel.

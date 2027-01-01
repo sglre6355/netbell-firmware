@@ -15,7 +15,8 @@
   over BLE. What an alarm can do is in [alarms.md](alarms.md).
 - The time comes from SNTP.
 - A restart keeps the time, but a power cut loses it until SNTP works again.
-- While the time is unknown, no alarm rings and the display shows `--:--`.
+- While the time is unknown, no alarm rings. The display shows the clock face without the time: no
+  hands, digits or date.
 
 ## Display
 

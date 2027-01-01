@@ -16,7 +16,7 @@ lv_obj_t *make_layer(lv_obj_t *parent) {
 
 FaceData face_data(const View &view) {
     FaceData data = {};
-    data.now = *view.now;
+    data.now = view.now;
     if (view.next_alarm) data.next_alarm = {view.next_alarm->when, view.next_alarm->name};
     data.snooze_until = view.snooze_until;
     data.switch_on = view.switch_on;
@@ -38,17 +38,12 @@ const char *hint_text(Hint hint) {
 Screen::Screen(lv_obj_t *parent, GetFace get_face)
     : get_face_(std::move(get_face)),
       face_parent_(make_layer(parent)),
-      no_time_(lv_label_create(parent)),
       setup_parent_(make_layer(parent)),
       notices_(parent, 3, 272),
       hint_(lv_label_create(parent)) {
     lv_obj_set_style_bg_color(parent, lv_color_black(), 0);
     lv_obj_set_style_text_color(parent, lv_color_white(), 0);
     lv_obj_set_scrollable(parent, false);
-
-    lv_label_set_text(no_time_, "--:--");
-    lv_obj_set_style_text_font(no_time_, &font_digits_120, 0);
-    lv_obj_center(no_time_);
 
     lv_obj_set_style_text_font(hint_, &font_ja_24, 0);
     lv_obj_set_style_text_align(hint_, LV_TEXT_ALIGN_CENTER, 0);
@@ -75,9 +70,7 @@ void Screen::update(const View &view) {
 }
 
 void Screen::update_face(const View &view) {
-    lv_obj_set_hidden(no_time_, view.now.has_value());
-
-    const int face = view.now ? view.files.face_version : 0;
+    const int face = view.files.face_version;
     if (face != shown_face_) {
         face_.reset();  // before the new one is loaded, because both may be large
         shown_face_ = face;

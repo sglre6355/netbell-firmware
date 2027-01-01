@@ -17,7 +17,7 @@ struct NextAlarm {
 };
 
 struct FaceData {
-    std::tm now;  // local time
+    std::optional<std::tm> now;  // local time. While it is unknown, a face hides everything that shows it.
     std::optional<NextAlarm> next_alarm;
     std::optional<std::tm> snooze_until;
     bool switch_on;

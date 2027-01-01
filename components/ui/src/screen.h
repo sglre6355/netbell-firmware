@@ -30,7 +30,6 @@ private:
 
     // From the back to the front
     lv_obj_t *face_parent_;
-    lv_obj_t *no_time_;
     lv_obj_t *setup_parent_;
     TextRows notices_;
     lv_obj_t *hint_;

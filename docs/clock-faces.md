@@ -156,7 +156,8 @@ When the sound plays is in [requirements.md](requirements.md#speaker).
 ## Who draws what
 
 - **A face draws only the clock.** It gets the time and the next alarm as plain data.
+- While the time is unknown, such as after a power cut, the layers `hand`, `text` and `digits` are
+  hidden, and `notes` shows no next alarm. All other layers stay.
 - **The firmware draws everything else** on a layer above the face: warnings, the name of an active
-  alarm, setup mode and the progress of an update. It also shows `--:--` instead of the face while
-  the time is unknown. The texts of this layer appear 90 to 185 pixels from the top, so keep the
-  texts of a face out of that area.
+  alarm, setup mode and the progress of an update. The texts of this layer appear 90 to 185 pixels
+  from the top, so keep the texts of a face out of that area.

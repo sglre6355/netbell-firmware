@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <optional>
 #include <utility>
 
 #include "face_info.h"
@@ -33,13 +34,14 @@ const lv_font_t *font_of(int height) {
 
 std::string two_digits(int number) { return (number < 10 ? "0" : "") + std::to_string(number); }
 
-std::string text_of(Shows shows, const std::tm &now) {
+std::string text_of(Shows shows, const std::optional<std::tm> &now) {
+    if (!now) return "";
     switch (shows) {
-        case Shows::Time: return time_text(now);
-        case Shows::Date: return date_text(now);
-        case Shows::Hour: return std::to_string(now.tm_hour);
-        case Shows::Minute: return two_digits(now.tm_min);
-        case Shows::Second: return two_digits(now.tm_sec);
+        case Shows::Time: return time_text(*now);
+        case Shows::Date: return date_text(*now);
+        case Shows::Hour: return std::to_string(now->tm_hour);
+        case Shows::Minute: return two_digits(now->tm_min);
+        case Shows::Second: return two_digits(now->tm_sec);
     }
     return "";
 }
@@ -172,7 +174,9 @@ public:
 
     // The widget is only as large as the line, because all of it is drawn again after a change.
     void update(const FaceData &data) override {
-        const Offset end = on_circle(turn_of(layer_.shows, data.now), layer_.length);
+        lv_obj_set_hidden(line_, !data.now);
+        if (!data.now) return;
+        const Offset end = on_circle(turn_of(layer_.shows, *data.now), layer_.length);
         const Offset corner = {std::min(end.x, 0), std::min(end.y, 0)};
         const std::array<lv_point_precise_t, 2> points = {
             lv_point_precise_t{static_cast<lv_value_precise_t>(-corner.x), static_cast<lv_value_precise_t>(-corner.y)},
@@ -205,7 +209,9 @@ public:
     }
 
     void update(const FaceData &data) override {
-        if (image_) lv_image_set_rotation(image_, std::lround(turn_of(layer_.shows, data.now) * 3600));
+        if (!image_) return;
+        lv_obj_set_hidden(image_, !data.now);
+        if (data.now) lv_image_set_rotation(image_, std::lround(turn_of(layer_.shows, *data.now) * 3600));
     }
 
 private:

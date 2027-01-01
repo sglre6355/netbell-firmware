@@ -39,8 +39,9 @@ void FaceInfo::update(const FaceData &data) {
     if (!data.switch_on) state = "ベルはOFF";
     if (data.snooze_until) state = time_text(*data.snooze_until) + "までスヌーズ";
     rows_.set(0, state, special);
-    rows_.set(1, data.next_alarm ? next_alarm_text(data.next_alarm->when, data.now) : "", normal);
-    rows_.set(2, data.next_alarm ? data.next_alarm->name : "", dim);
+    const bool show_next = data.now && data.next_alarm;
+    rows_.set(1, show_next ? next_alarm_text(data.next_alarm->when, *data.now) : "", normal);
+    rows_.set(2, show_next ? data.next_alarm->name : "", dim);
 }
 
 }  // namespace netbell

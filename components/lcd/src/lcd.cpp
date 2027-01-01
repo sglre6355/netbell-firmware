@@ -1,6 +1,7 @@
 #include "lcd.h"
 
 #include <driver/gpio.h>
+#include <driver/ledc.h>
 #include <esp_attr.h>
 #include <esp_check.h>
 #include <esp_lcd_panel_ops.h>
@@ -49,6 +50,12 @@ constexpr gpio_num_t kOtherAudioPin = GPIO_NUM_16;
 constexpr gpio_num_t kInitClock = GPIO_NUM_2;
 constexpr gpio_num_t kInitSelect = GPIO_NUM_42;
 constexpr gpio_num_t kBacklightBrightness = GPIO_NUM_6;  // low is the brightest
+
+constexpr ledc_mode_t kBacklightMode = LEDC_LOW_SPEED_MODE;
+constexpr ledc_timer_t kBacklightTimer = LEDC_TIMER_2;  // the bell motor and the speaker have the first two
+constexpr ledc_channel_t kBacklightChannel = LEDC_CHANNEL_2;
+constexpr int kBacklightFrequency = 40'000;  // Hz. Inaudible, and the board's filter smooths it well.
+constexpr int kFullBacklightDuty = 1 << 10;
 
 void wait_ms(int ms) { vTaskDelay(pdMS_TO_TICKS(ms) + 1); }
 
@@ -142,6 +149,25 @@ esp_lcd_panel_handle_t start_rgb_output() {
     return panel;
 }
 
+// Starts with the full brightness
+void start_backlight_pwm() {
+    ledc_timer_config_t timer = {};
+    timer.speed_mode = kBacklightMode;
+    timer.timer_num = kBacklightTimer;
+    timer.duty_resolution = LEDC_TIMER_10_BIT;
+    timer.freq_hz = kBacklightFrequency;
+    timer.clk_cfg = LEDC_AUTO_CLK;
+    ESP_ERROR_CHECK(ledc_timer_config(&timer));
+
+    ledc_channel_config_t channel = {};
+    channel.speed_mode = kBacklightMode;
+    channel.channel = kBacklightChannel;
+    channel.timer_sel = kBacklightTimer;
+    channel.gpio_num = kBacklightBrightness;
+    channel.duty = 0;
+    ESP_ERROR_CHECK(ledc_channel_config(&channel));
+}
+
 // Runs in an interrupt each time a whole picture was sent. From then on the driver takes the new one.
 bool IRAM_ATTR on_frame_sent(esp_lcd_panel_handle_t, const esp_lcd_rgb_panel_event_data_t *, void *semaphore) {
     BaseType_t woken = pdFALSE;
@@ -175,7 +201,7 @@ Lcd::Lcd(IoExpander &expander) : frame_sent_(xSemaphoreCreateBinary()) {
     ESP_ERROR_CHECK(esp_lcd_panel_init(panel_));
     show(frames_[0]);
 
-    make_output(kBacklightBrightness, 0);
+    start_backlight_pwm();
     expander.set(IoExpander::Pin::BacklightEnable, true);
 }
 
@@ -184,6 +210,12 @@ void Lcd::show(const std::uint16_t *frame) {
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_lcd_panel_draw_bitmap(panel_, 0, 0, kSize, kSize, frame));
     xSemaphoreTake(frame_sent, 0);  // from an earlier picture
     xSemaphoreTake(frame_sent, pdMS_TO_TICKS(100));
+}
+
+void Lcd::set_brightness(int percent) {
+    const int duty = kFullBacklightDuty * (100 - percent) / 100;
+    ESP_ERROR_CHECK(ledc_set_duty(kBacklightMode, kBacklightChannel, duty));
+    ESP_ERROR_CHECK(ledc_update_duty(kBacklightMode, kBacklightChannel));
 }
 
 }  // namespace netbell

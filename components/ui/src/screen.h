@@ -25,6 +25,7 @@ private:
     void update_face(const View &view);
     void update_notices(const View &view);
     void update_hint(const View &view);
+    void update_shade(const View &view);
 
     const GetFace get_face_;
 
@@ -33,8 +34,10 @@ private:
     lv_obj_t *setup_parent_;
     TextRows notices_;
     lv_obj_t *hint_;
+    lv_obj_t *shade_;  // black and partly transparent, makes the picture darker
 
     int shown_face_ = 0;  // its version, or 0 for none
+    int shown_brightness_ = 100;
     std::optional<ClockFace> face_;
     std::optional<SetupPanel> setup_panel_;  // only in setup mode
 };

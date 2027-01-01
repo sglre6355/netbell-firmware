@@ -202,7 +202,7 @@ TEST_CASE_FIXTURE(Client, "settings can be read and changed, but passwords canno
     const std::string settings = ask(R"({"op":"get_settings"})");
     CHECK(settings == R"({"settings":{"identifier":"bed-1","time_zone":"JST-9",)"
                       R"("mqtt_host":"broker.example","mqtt_user":"","update_url":"","volume":70,)"
-                      R"("bell_strength":20,"mqtt_port":1234},"ok":true})");
+                      R"("bell_strength":20,"brightness":100,"mqtt_port":1234},"ok":true})");
     for (const char *request : {"get_status", "get_settings", "get_alarms"}) {
         CHECK_FALSE(ask(R"({"op":")" + std::string(request) + R"("})").contains("secret"));
     }

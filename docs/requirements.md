@@ -87,6 +87,7 @@ presses count, and the display shows what will happen while the button is held:
 | Time zone | POSIX format | `JST-9` |
 | Volume | 0 to 100 % | 50 %, still to be tuned on the hardware |
 | Bell strength | 0 to 100 %, where 0 % still rings the bell | 20 %, still to be tuned on the hardware |
+| Display brightness | 0 to 100 %, where 0 % is dark but still readable | 100 % |
 | MQTT broker | address, port, user name and password | none, MQTT stays off |
 | Update address | HTTPS address of the firmware image | none, no automatic updates |
 | LAN page password | text | random, made at the first start |

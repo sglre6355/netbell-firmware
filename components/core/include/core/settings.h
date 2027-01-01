@@ -11,6 +11,7 @@ struct Settings {
     std::string time_zone = "JST-9";
     int volume = 50;         // not tuned on the hardware yet
     int bell_strength = 20;  // not tuned on the hardware yet
+    int brightness = 100;    // of the display
     std::string mqtt_host;   // empty: MQTT stays off
     int mqtt_port = 8883;
     std::string mqtt_user;
@@ -45,6 +46,7 @@ inline constexpr TextSetting kTextSettings[] = {
 inline constexpr NumberSetting kNumberSettings[] = {
     {"volume", &Settings::volume, 0, 100},
     {"bell_strength", &Settings::bell_strength, 0, 100},
+    {"brightness", &Settings::brightness, 0, 100},
     {"mqtt_port", &Settings::mqtt_port, 1, 65535},
 };
 

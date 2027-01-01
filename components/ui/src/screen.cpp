@@ -7,6 +7,9 @@
 namespace netbell {
 namespace {
 
+// How much of the picture's brightness the shade takes away at 0 %. The time has to stay readable.
+constexpr int kDarkestShadePercent = 75;
+
 lv_obj_t *make_layer(lv_obj_t *parent) {
     lv_obj_t *layer = lv_obj_create(parent);
     lv_obj_remove_style_all(layer);
@@ -40,7 +43,8 @@ Screen::Screen(lv_obj_t *parent, GetFace get_face)
       face_parent_(make_layer(parent)),
       setup_parent_(make_layer(parent)),
       notices_(parent, 3, 272),
-      hint_(lv_label_create(parent)) {
+      hint_(lv_label_create(parent)),
+      shade_(make_layer(parent)) {
     lv_obj_set_style_bg_color(parent, lv_color_black(), 0);
     lv_obj_set_style_text_color(parent, lv_color_white(), 0);
     lv_obj_set_scrollable(parent, false);
@@ -54,6 +58,9 @@ Screen::Screen(lv_obj_t *parent, GetFace get_face)
     lv_obj_set_style_pad_all(hint_, 28, 0);
     lv_obj_center(hint_);
     lv_obj_set_hidden(hint_, true);
+
+    lv_obj_set_style_bg_color(shade_, lv_color_black(), 0);
+    lv_obj_set_hidden(shade_, true);
 }
 
 void Screen::update(const View &view) {
@@ -67,6 +74,7 @@ void Screen::update(const View &view) {
     }
     update_notices(view);
     update_hint(view);
+    update_shade(view);
 }
 
 void Screen::update_face(const View &view) {
@@ -109,6 +117,16 @@ void Screen::update_hint(const View &view) {
     const char *text = hint_text(view.hint);
     lv_obj_set_hidden(hint_, view.hint == Hint::None);
     if (std::string_view(text) != lv_label_get_text(hint_)) lv_label_set_text(hint_, text);
+}
+
+// The backlight alone cannot get dark enough for the night, see docs/display.md.
+void Screen::update_shade(const View &view) {
+    const int brightness = view.settings.brightness;
+    if (brightness == shown_brightness_) return;  // a change draws the whole picture again
+    shown_brightness_ = brightness;
+    const int opacity = LV_OPA_COVER * (100 - brightness) * kDarkestShadePercent / (100 * 100);
+    lv_obj_set_style_bg_opa(shade_, opacity, 0);
+    lv_obj_set_hidden(shade_, brightness == 100);
 }
 
 }  // namespace netbell

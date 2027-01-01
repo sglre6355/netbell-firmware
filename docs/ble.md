@@ -124,7 +124,7 @@ Ignore fields that you do not know, because later versions may add some. The
 |---|---|
 | `identifier` | 1 to 20 lowercase letters, digits and hyphens |
 | `time_zone` | text in POSIX format, up to 64 characters |
-| `volume`, `bell_strength` | 0 to 100 |
+| `volume`, `bell_strength`, `brightness` | 0 to 100 |
 | `mqtt_host` | host name or IPv4 address, up to 128 characters, empty to turn MQTT off |
 | `mqtt_port` | 1 to 65535, 8883 by default |
 | `mqtt_user` | up to 128 characters |

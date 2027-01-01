@@ -82,8 +82,18 @@ are wrong.
 
 ## Backlight
 
-The backlight stays on at full brightness, and dimming is not needed. Set EXIO2 high and GPIO6 low.
-The driver circuit then holds the LED current at about 40 mA (calculated).
+The backlight is always on. Set EXIO2 high, and set the brightness with a PWM on GPIO6: the longer
+it is high, the darker the display. The board's filter turns the PWM into a steady voltage, so the
+light does not flicker. Use 40 kHz, which nobody hears and the filter smooths well.
+
+The driver circuit holds the LED current at about 40 mA while GPIO6 is low. While it is high, the
+circuit aims at 8 to 9 mA, but it can only raise the supply voltage, not lower it, and that voltage
+alone already drives more through the LEDs. So roughly 70 % of the light is left (calculated). This
+depends strongly on the voltage of the LEDs: 0.1 V more or less means 40 % or nearly all of it.
+
+That is too bright for the night. So the [brightness setting](requirements.md#settings-and-alarms)
+also makes the picture itself darker, down to a quarter of its colour values at 0 %. Black areas get
+darker only with the backlight.
 
 This works only on power from the USB-C connector on the back. The board's own USB port supplies a
 higher voltage, which the driver circuit cannot limit. About 190 mA then flows through the LEDs,

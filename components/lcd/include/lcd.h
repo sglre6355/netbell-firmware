@@ -23,6 +23,8 @@ public:
     // Shows this picture and returns once the other one is no longer in use.
     void show(const std::uint16_t *frame);
 
+    void set_brightness(int percent);  // of the backlight, 0 to 100 %, and 0 % is still on
+
 private:
     esp_lcd_panel_t *panel_ = nullptr;
     std::array<std::uint16_t *, 2> frames_{};

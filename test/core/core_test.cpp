@@ -360,6 +360,7 @@ TEST_CASE("all settings survive a restart") {
     settings.time_zone = "CET-1CEST,M3.5.0,M10.5.0/3";
     settings.volume = 0;
     settings.bell_strength = 100;
+    settings.brightness = 30;
     settings.mqtt_host = "broker.example.com";
     settings.mqtt_port = 8884;
     settings.mqtt_user = "ユーザー";
@@ -396,6 +397,7 @@ TEST_CASE("values that do not fit are refused") {
     for (const int value : {-1, 101}) {
         CHECK(change(sim, &Settings::volume, value) == std::string("volume"));
         CHECK(change(sim, &Settings::bell_strength, value) == std::string("bell_strength"));
+        CHECK(change(sim, &Settings::brightness, value) == std::string("brightness"));
     }
     for (const int value : {0, 65536}) CHECK(change(sim, &Settings::mqtt_port, value) == std::string("mqtt_port"));
     CHECK(sim.core->settings() == before);

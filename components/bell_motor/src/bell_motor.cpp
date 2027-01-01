@@ -14,8 +14,11 @@ constexpr ledc_channel_t kChannel = LEDC_CHANNEL_0;
 constexpr int kFrequency = 500;  // Hz. Not much more, because the driver lets the motor coast.
 constexpr int kFullDuty = 1 << 10;
 
+// Without the burst the motor hums and may not start at the lowest strength. 2 ms were enough on the
+// hardware, the rest is a margin. A long burst makes a weak ring start audibly faster.
+constexpr int kBurstMs = 10;
+
 // These have to be tuned on the hardware. At 20 % the motor should run at its original speed.
-constexpr int kBurstMs = 80;
 constexpr int kWeakestPercent = 15;
 constexpr int kStrongestPercent = 40;
 

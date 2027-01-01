@@ -40,7 +40,7 @@ inline int ledc_fade_func_install(int) { return 0; }
 inline int ledc_set_duty_and_update(ledc_mode_t, ledc_channel_t, int duty, int) {
     if (fake::fail_duty || (duty && !fake::motor_enabled)) return -1;
     if (duty == 1024) {
-        fake::timers_armed = fake::timers.at("bell_burst").delay == 80'000 &&
+        fake::timers_armed = fake::timers.at("bell_burst").delay == 10'000 &&
                              fake::timers.at("bell_cutoff").delay == 30'000'000;
     }
     fake::duty = duty;

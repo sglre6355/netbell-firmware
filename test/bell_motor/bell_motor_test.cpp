@@ -41,7 +41,7 @@ TEST_CASE_FIXTURE(Bell, "GPIO2 starts off and both timers are armed before full 
     CHECK(fake::motor_enabled);
     CHECK(fake::timers_armed);
     CHECK(fake::duty == 1024);
-    fake::now_us = 80'000;
+    fake::now_us = 10'000;
     burst.fire();
     CHECK(fake::duty == 204);
     fake::now_us = 30'000'000;
@@ -64,14 +64,14 @@ TEST_CASE_FIXTURE(Bell, "old callbacks cannot shorten the next burst or restart 
     burst.fire();
     cutoff.fire();
     CHECK(fake::duty == 1024);
-    fake::now_us += 80'000;
+    fake::now_us += 10'000;
     burst.fire();
     CHECK(fake::duty == 153);
     motor.stop();
     burst.fire();
     CHECK(fake::duty == 0);
     motor.start(100);
-    fake::now_us += 80'000;
+    fake::now_us += 10'000;
     burst.fire();
     CHECK(fake::duty == 409);
     motor.stop();

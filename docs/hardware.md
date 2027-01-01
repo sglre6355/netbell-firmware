@@ -73,8 +73,10 @@ After that the bell is ready, and everything else can start in any order.
 - To ring, start the PWM. To stop, set it to 0. The driver's standby pin is wired to 5 V, so the
   driver is always on.
 - A restart stops the motor, because it releases GPIO2, and the driver has a pull-down on its input.
-- The motor is made for 1.5 V but gets 5 V here. Start with a short burst at 100 %, then run at a
-  low duty. About 20 % at 500 Hz should match its original speed (calculated), so tune from there.
+- The motor is made for 1.5 V but gets 5 V here. Start with 10 ms at 100 %, then run at a low duty.
+  Without this burst the motor may only hum at the lowest strength, and a longer one makes a weak
+  ring start too fast. About 20 % at 500 Hz should match its original speed (calculated), so tune
+  from there.
 - Do not raise the frequency much. The driver lets the motor coast while the PWM is low, so at 20
   kHz the current never builds up, and the motor may not turn at all below 50 %.
 - The PWM keeps running when the firmware hangs. Let the task watchdog guard the code that stops the
